@@ -122,8 +122,23 @@ Before installing this integration, you need:
     - **Email address**: The email address associated with your Voltalis account
     - **Password**: Your Voltalis account password
   5. Click **Submit**
+  6. If your Voltalis account manages several sites, choose the site to add
 
   The integration will validate your credentials and automatically discover all your Voltalis devices.
+</details>
+
+### Multiple sites
+
+<details>
+  <summary>Click to see how to add several sites of the same account</summary>
+
+  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration:
+
+  1. Add the integration a first time and choose a site
+  2. Add the integration again with the same account: only the sites not configured yet are offered
+  3. Repeat for each site
+
+  Entries created before multi-site support keep using the default site of the account.
 </details>
 
 ### Reconfiguration

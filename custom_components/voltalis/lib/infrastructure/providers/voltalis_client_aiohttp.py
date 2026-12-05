@@ -1,16 +1,17 @@
 import logging
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 from aiohttp import ClientSession
 from pydantic import SecretStr
 
 from custom_components.voltalis.const import VOLTALIS_API_LOGIN_ROUTE
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException, VoltalisException
 from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientException,
     HttpClientResponse,
     TData,
 )
+from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_site import VoltalisSiteDto
 from custom_components.voltalis.lib.infrastructure.providers.http_client_aiohttp import HttpClientAiohttp
 
 
@@ -28,7 +29,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         username: str | None
         password: SecretStr | None
         auth_token: SecretStr | None
-        default_site_id: str | None
+        site_id: str | None
 
     def __init__(
         self,
@@ -43,7 +44,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             username=None,
             password=None,
             auth_token=None,
-            default_site_id=None,
+            site_id=None,
         )
 
         # Configure logger
@@ -81,15 +82,35 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 raise VoltalisAuthenticationException("Invalid username or password") from err
             raise err
 
-    async def __get_me(self) -> str:
+    async def get_sites(self) -> list[VoltalisSiteDto]:
+        """Get all the sites of the logged account, the default site first."""
+
         response: HttpClientResponse[dict] = await self.send_request(
             url="/api/account/me",
             method="GET",
         )
-        return cast(str, response.data["defaultSite"]["id"])
+        data = response.data
+        sites: list[VoltalisSiteDto] = []
+        default_site = data.get("defaultSite")
+        if default_site:
+            sites.append(VoltalisSiteDto.model_validate({**default_site, "default": True}))
+        for other_site in data.get("otherSites") or []:
+            site = VoltalisSiteDto.model_validate({**other_site, "default": False})
+            if all(existing.id != site.id for existing in sites):
+                sites.append(site)
+        return sites
 
-    async def login(self, *, username: str, password: SecretStr) -> None:
-        """Execute Voltalis login."""
+    async def __get_default_site_id(self) -> str:
+        sites = await self.get_sites()
+        if not sites:
+            raise VoltalisException("No site found for this Voltalis account")
+        return sites[0].id
+
+    async def login(self, *, username: str, password: SecretStr, site_id: str | None = None) -> None:
+        """
+        Execute Voltalis login.
+        If site_id is not provided, the default site of the account is used.
+        """
 
         self.__logger.info("Voltalis login in progress...")
         token = await self.get_access_token(
@@ -101,7 +122,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         self.__storage["password"] = password
 
         self.__storage["auth_token"] = token
-        self.__storage["default_site_id"] = await self.__get_me()
+        self.__storage["site_id"] = site_id if site_id is not None else await self.__get_default_site_id()
 
         self.__logger.info("Voltalis login successful")
 
@@ -117,7 +138,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         self.__storage["password"] = None
 
         self.__storage["auth_token"] = None
-        self.__storage["default_site_id"] = None
+        self.__storage["site_id"] = None
 
     async def send_request(
         self,
@@ -137,6 +158,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             await self.login(
                 username=self.__storage["username"] or "",
                 password=self.__storage["password"] or SecretStr(""),
+                site_id=self.__storage["site_id"],
             )
 
         headers = {
@@ -150,8 +172,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             headers["Authorization"] = f"Bearer {self.__storage['auth_token'].get_secret_value()}"
 
         _url = url
-        if self.__storage["default_site_id"] is not None:
-            _url = url.format(site_id=self.__storage["default_site_id"])
+        if self.__storage["site_id"] is not None:
+            _url = url.format(site_id=self.__storage["site_id"])
 
         try:
             response: HttpClientResponse[TData] = await super().send_request(
@@ -171,6 +193,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 await self.login(
                     username=self.__storage["username"] or "",
                     password=self.__storage["password"] or SecretStr(""),
+                    site_id=self.__storage["site_id"],
                 )
             except Exception as login_ex:
                 self.__logger.error("Re-login failed during retry after 401: %s", login_ex)

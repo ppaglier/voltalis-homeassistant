@@ -6,6 +6,7 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
     VoltalisBaseEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import CONF_SITE_ID
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 
 
@@ -24,7 +25,12 @@ class VoltalisProgramSelect(VoltalisBaseEntity, SelectEntity):
         super().__init__(entry, entry.runtime_data.voltalis_home_assistant_module.programs_coordinator)
 
         # Unique id for Home Assistant
-        self._attr_unique_id = f"programs_{self._unique_id_suffix}"
+        # Entries created before multi-site support have no site id: keep their legacy unique id
+        site_id = entry.data.get(CONF_SITE_ID)
+        if site_id is None:
+            self._attr_unique_id = f"programs_{self._unique_id_suffix}"
+        else:
+            self._attr_unique_id = f"programs_{site_id}_{self._unique_id_suffix}"
         self.unique_id = self._attr_unique_id
 
     @property

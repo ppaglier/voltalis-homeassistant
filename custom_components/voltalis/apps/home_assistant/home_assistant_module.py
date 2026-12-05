@@ -33,6 +33,7 @@ from custom_components.voltalis.const import (
     CONF_DEFAULT_TEMP,
     CONF_DEFAULT_WATER_HEATER_TEMP,
     CONF_LOG_LEVEL,
+    CONF_SITE_ID,
     DEFAULT_AWAY_TEMP,
     DEFAULT_CLIMATE_MAX_TEMP,
     DEFAULT_CLIMATE_MIN_TEMP,
@@ -122,9 +123,13 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
 
+        # Entries created before multi-site support have no site id: the account default site is used
+        site_id: str | None = self.entry.data.get(CONF_SITE_ID)
+
         await self._voltalis_client.login(
             username=username,
             password=password,
+            site_id=site_id,
         )
 
         await self.__load_coordinators()

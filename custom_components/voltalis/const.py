@@ -17,6 +17,8 @@ CLIMATE_TEMP_STEP = 0.5
 CLIMATE_BOOST_TEMP_INCREASE = 2.0
 CLIMATE_BOOST_DURATION = 2.0  # in hours
 
+CONF_SITE_ID = "site_id"
+
 CONF_LOG_LEVEL = "log_level"
 CONF_CLIMATE_MIN_TEMP = "climate_min_temp"
 CONF_CLIMATE_MAX_TEMP = "climate_max_temp"

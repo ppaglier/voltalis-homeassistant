@@ -13,6 +13,16 @@
           "password": "The password for your Voltalis account."
         }
       },
+      "site": {
+        "title": "Choose your site",
+        "description": "Your Voltalis account manages several sites. Choose the site to add. To add another site, add the integration again with the same account.",
+        "data": {
+          "site_id": "Site"
+        },
+        "data_description": {
+          "site_id": "The Voltalis site to add to Home Assistant."
+        }
+      },
       "reconfigure": {
         "title": "Reconfigure Voltalis",
         "description": "Update your Voltalis credentials.",
@@ -31,10 +41,12 @@
       "cannot_connect": "Failed to connect to Voltalis",
       "unknown": "Unexpected error occurred",
       "missing_fields": "All fields are required",
-      "invalid_input": "Invalid input data"
+      "invalid_input": "Invalid input data",
+      "no_sites": "No site found for this Voltalis account",
+      "site_not_found": "The site configured for this entry is no longer available on this Voltalis account"
     },
     "abort": {
-      "already_configured": "This account is already configured",
+      "already_configured": "All the sites of this account are already configured",
       "reconfigure_successful": "Configuration updated successfully"
     }
   },

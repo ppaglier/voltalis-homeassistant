@@ -6,6 +6,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import DOMAIN
@@ -63,6 +64,136 @@ async def test_config_flow_creates_entry(fixture: HomeAssistantFixture) -> None:
     assert result["title"] == "test@example.com"
     assert result["data"]["username"] == "test@example.com"
     assert result["data"]["password"] == "secret"
+    assert result["data"]["site_id"] == "1"
+    assert result["result"].unique_id == "test@example.com_1"
+
+
+CREDENTIALS = {
+    "username": "test@example.com",
+    "password": "secret",
+}
+
+
+async def _start_user_flow(fixture: HomeAssistantFixture) -> dict:
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    return dict(await fixture.hass.config_entries.flow.async_configure(init_result["flow_id"], user_input=CREDENTIALS))
+
+
+def _site_options(result: dict) -> list[str]:
+    schema = result["data_schema"].schema
+    key = next(key for key in schema.keys() if key.schema == "site_id")
+    return list(schema[key].container.keys())
+
+
+@pytest.mark.e2e
+async def test_config_flow_multi_site_shows_site_step(fixture: HomeAssistantFixture) -> None:
+    """Test that an account with several sites has to choose the site to add."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+
+    result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "site"
+    assert _site_options(result) == ["1", "2"]
+
+    result2 = await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
+    assert result2["type"] == FlowResultType.CREATE_ENTRY
+    assert result2["title"] == "test@example.com - 1 rue de test, Paris (#2)"
+    assert result2["data"] == {"username": "test@example.com", "password": "secret", "site_id": "2"}
+    assert result2["result"].unique_id == "test@example.com_2"
+
+
+@pytest.mark.e2e
+async def test_config_flow_multi_site_only_offers_remaining_sites(fixture: HomeAssistantFixture) -> None:
+    """Test that already configured sites are not offered again, and abort when all are configured."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+
+    # Add the second site
+    result = await _start_user_flow(fixture)
+    await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
+
+    # Only the first site is left
+    result = await _start_user_flow(fixture)
+    assert result["step_id"] == "site"
+    assert _site_options(result) == ["1"]
+    result2 = await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "1"})
+    assert result2["type"] == FlowResultType.CREATE_ENTRY
+    assert result2["data"]["site_id"] == "1"
+
+    # Everything is configured
+    result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+    assert len(fixture.hass.config_entries.async_entries(DOMAIN)) == 2
+
+
+@pytest.mark.e2e
+async def test_config_flow_legacy_entry_counts_as_default_site(fixture: HomeAssistantFixture) -> None:
+    """Test that an entry created before multi-site support (no site id) is seen as the default site."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    ).add_to_hass(fixture.hass)
+
+    result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "site"
+    assert _site_options(result) == ["2"]
+
+
+@pytest.mark.e2e
+async def test_step_reconfigure_keeps_site(fixture: HomeAssistantFixture) -> None:
+    """Test that reconfiguring the credentials keeps the selected site."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    result = await _start_user_flow(fixture)
+    result = dict(
+        await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
+    )
+    entry_id = result["result"].entry_id
+
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry_id}
+    )
+    result2 = await fixture.hass.config_entries.flow.async_configure(
+        init_result["flow_id"], user_input={**CREDENTIALS, "password": "newsecret"}
+    )
+    assert result2["type"] == FlowResultType.ABORT
+    assert result2["reason"] == "reconfigure_successful"
+
+    updated_entry = fixture.hass.config_entries.async_get_entry(entry_id)
+    assert updated_entry is not None
+    assert updated_entry.data == {"username": "test@example.com", "password": "newsecret", "site_id": "2"}
+
+
+@pytest.mark.e2e
+async def test_step_reconfigure_site_not_found(fixture: HomeAssistantFixture) -> None:
+    """Test that reconfiguring with an account that no longer has the site shows an error."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    result = await _start_user_flow(fixture)
+    result = dict(
+        await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
+    )
+    entry_id = result["result"].entry_id
+
+    # The site "2" is no longer on the account
+    fixture.voltalis_server.given_login_ok()
+
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry_id}
+    )
+    result2 = await fixture.hass.config_entries.flow.async_configure(init_result["flow_id"], user_input=CREDENTIALS)
+    assert result2["type"] == FlowResultType.FORM
+    assert result2["errors"] == {"base": "site_not_found"}
 
 
 @pytest.mark.e2e
