@@ -28,9 +28,74 @@ async def test_login_stores_token_and_site_id(fixture: "VoltalisClientFixture") 
     assert fixture.client.storage["username"] == "user"
     assert fixture.client.storage["password"] == SecretStr("pass")
     assert fixture.client.storage["auth_token"] == SecretStr("token-123")
-    assert fixture.client.storage["default_site_id"] == "42"
+    assert fixture.client.storage["site_id"] == "42"
     assert fixture.state["login_calls"] == 1
     assert fixture.state["me_calls"] == 1
+
+
+@pytest.mark.integration
+async def test_login_with_site_id_uses_given_site(fixture: "VoltalisClientFixture") -> None:
+    """Test login with an explicit site id does not use the default site."""
+
+    # Arrange
+    fixture.given_login_ok(default_site_id="42", other_site_ids=["43"])
+
+    # Act
+    await fixture.client.login(username="user", password=SecretStr("pass"), site_id="43")
+
+    # Assert
+    assert fixture.client.storage["site_id"] == "43"
+    assert fixture.state["me_calls"] == 0
+
+
+@pytest.mark.integration
+async def test_get_sites_returns_default_and_other_sites(fixture: "VoltalisClientFixture") -> None:
+    """Test get_sites returns the default site first, then the other sites."""
+
+    # Arrange
+    fixture.given_login_ok(default_site_id="42", other_site_ids=["43", "44"])
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+
+    # Act
+    sites = await fixture.client.get_sites()
+
+    # Assert
+    assert [site.id for site in sites] == ["42", "43", "44"]
+    assert [site.default for site in sites] == [True, False, False]
+    assert sites[1].label == "1 rue de test, Paris (#43)"
+
+
+@pytest.mark.integration
+async def test_send_request_relogin_keeps_selected_site(fixture: "VoltalisClientFixture") -> None:
+    """Test that a re-login after a 401 keeps the selected (non default) site."""
+
+    # Arrange
+    fixture.given_login_ok(default_site_id="42", other_site_ids=["43"])
+    await fixture.client.login(username="user", password=SecretStr("pass"), site_id="43")
+
+    calls = {"count": 0}
+
+    def retry_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
+        calls["count"] += 1
+        assert config["path_params"]["site_id"] == "43"
+        if calls["count"] == 1:
+            return MockHttpServer.StubResponse(status_code=401, data={"error": "unauthorized"})
+        return MockHttpServer.StubResponse(status_code=200, data={"ok": True})
+
+    fixture.server.set_request_handler(
+        url="/api/site/{site_id}/retry",
+        method="GET",
+        new_request_handler=MockHttpServer.RequestHandler(handle=retry_handler),
+    )
+
+    # Act
+    response: HttpClientResponse[dict] = await fixture.client.send_request(
+        url="/api/site/{site_id}/retry", method="GET"
+    )
+
+    # Assert
+    assert response.data == {"ok": True}
+    assert fixture.client.storage["site_id"] == "43"
 
 
 @pytest.mark.integration
@@ -82,7 +147,7 @@ async def test_send_request_retries_on_401(fixture: "VoltalisClientFixture") -> 
     fixture.client.storage["username"] = "user"
     fixture.client.storage["password"] = SecretStr("pass")
     fixture.client.storage["auth_token"] = SecretStr("stale-token")
-    fixture.client.storage["default_site_id"] = "1"
+    fixture.client.storage["site_id"] = "1"
 
     calls = {"count": 0}
 
@@ -107,7 +172,8 @@ async def test_send_request_retries_on_401(fixture: "VoltalisClientFixture") -> 
     assert response.data == {"ok": True}
     assert calls["count"] == 2
     assert fixture.state["login_calls"] == 1
-    assert fixture.state["me_calls"] == 1
+    # The re-login keeps the current site, so the account sites are not fetched again
+    assert fixture.state["me_calls"] == 0
 
 
 @pytest.mark.integration
@@ -118,7 +184,7 @@ async def test_logout_clears_storage(fixture: "VoltalisClientFixture") -> None:
     fixture.client.storage["username"] = "user"
     fixture.client.storage["password"] = SecretStr("pass")
     fixture.client.storage["auth_token"] = SecretStr("token")
-    fixture.client.storage["default_site_id"] = "1"
+    fixture.client.storage["site_id"] = "1"
     fixture.server.set_request_handler(
         url="/auth/logout",
         method="DELETE",
@@ -134,7 +200,7 @@ async def test_logout_clears_storage(fixture: "VoltalisClientFixture") -> None:
     assert fixture.client.storage["username"] is None
     assert fixture.client.storage["password"] is None
     assert fixture.client.storage["auth_token"] is None
-    assert fixture.client.storage["default_site_id"] is None
+    assert fixture.client.storage["site_id"] is None
 
 
 @pytest.mark.integration
@@ -145,7 +211,7 @@ async def test_logout_no_token_does_nothing(fixture: "VoltalisClientFixture") ->
     fixture.client.storage["username"] = None
     fixture.client.storage["password"] = None
     fixture.client.storage["auth_token"] = None
-    fixture.client.storage["default_site_id"] = None
+    fixture.client.storage["site_id"] = None
 
     # Act
     await fixture.client.logout()
@@ -154,7 +220,7 @@ async def test_logout_no_token_does_nothing(fixture: "VoltalisClientFixture") ->
     assert fixture.client.storage["username"] is None
     assert fixture.client.storage["password"] is None
     assert fixture.client.storage["auth_token"] is None
-    assert fixture.client.storage["default_site_id"] is None
+    assert fixture.client.storage["site_id"] is None
 
 
 @pytest.mark.integration
@@ -166,7 +232,7 @@ async def test_send_request_non_retryable_401(fixture: "VoltalisClientFixture") 
     fixture.client.storage["username"] = "user"
     fixture.client.storage["password"] = SecretStr("pass")
     fixture.client.storage["auth_token"] = SecretStr("stale-token")
-    fixture.client.storage["default_site_id"] = "1"
+    fixture.client.storage["site_id"] = "1"
 
     def unauthorized_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
         return MockHttpServer.StubResponse(status_code=401, data={"error": "unauthorized"})
@@ -212,19 +278,34 @@ class VoltalisClientFixture(BaseFixture):
         self.client.storage["username"] = None
         self.client.storage["password"] = None
         self.client.storage["auth_token"] = None
-        self.client.storage["default_site_id"] = None
+        self.client.storage["site_id"] = None
 
     # --------------------------------------
     # Arrange
     # --------------------------------------
-    def given_login_ok(self, *, token: str = "fake-token", default_site_id: str = "1") -> None:
+    def given_login_ok(
+        self,
+        *,
+        token: str = "fake-token",
+        default_site_id: str = "1",
+        other_site_ids: list[str] | None = None,
+    ) -> None:
         def login_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
             self.state["login_calls"] += 1
             return MockHttpServer.StubResponse(status_code=200, data={"token": token})
 
         def me_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
             self.state["me_calls"] += 1
-            return MockHttpServer.StubResponse(status_code=200, data={"defaultSite": {"id": default_site_id}})
+            return MockHttpServer.StubResponse(
+                status_code=200,
+                data={
+                    "defaultSite": {"id": default_site_id, "address": "1 rue de test", "city": "Paris"},
+                    "otherSites": [
+                        {"id": site_id, "address": "1 rue de test", "city": "Paris", "name": None}
+                        for site_id in other_site_ids or []
+                    ],
+                },
+            )
 
         self.server.set_request_handler(
             url="/auth/login",

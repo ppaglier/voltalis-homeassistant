@@ -130,7 +130,9 @@ class MockVoltalisServer:
 
         self.__voltalis_api.reset_request_handlers()
 
-    def given_login_ok(self) -> None:
+    def given_login_ok(self, *, other_site_ids: list[str] | None = None) -> None:
+        """Configure a successful login. The account default site is "1", other sites can be added."""
+
         self.__voltalis_api.set_request_handler(
             url="/auth/login",
             method="POST",
@@ -148,7 +150,13 @@ class MockVoltalisServer:
             new_request_handler=MockHttpServer.RequestHandler(
                 handle=lambda body, config: MockHttpServer.StubResponse(
                     status_code=200,
-                    data={"defaultSite": {"id": "1"}},
+                    data={
+                        "defaultSite": {"id": "1", "address": "1 rue de test", "city": "Paris"},
+                        "otherSites": [
+                            {"id": site_id, "address": "1 rue de test", "city": "Paris"}
+                            for site_id in other_site_ids or []
+                        ],
+                    },
                 ),
             ),
         )

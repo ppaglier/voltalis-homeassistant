@@ -118,8 +118,23 @@ Avant d'installer cette intégration, vous avez besoin de :
     - **Adresse email** : L'adresse email associée à votre compte Voltalis
     - **Mot de passe** : Votre mot de passe de compte Voltalis
   5. Cliquez sur **Envoyer**
+  6. Si votre compte Voltalis gère plusieurs sites, choisissez le site à ajouter
 
   L'intégration validera vos identifiants et découvrira automatiquement tous vos appareils Voltalis.
+</details>
+
+### Plusieurs sites
+
+<details>
+  <summary>Cliquez pour voir comment ajouter plusieurs sites d'un même compte</summary>
+
+  Un compte Voltalis peut gérer plusieurs sites. Chaque site est ajouté comme une entrée distincte de l'intégration :
+
+  1. Ajoutez l'intégration une première fois et choisissez un site
+  2. Ajoutez à nouveau l'intégration avec le même compte : seuls les sites pas encore configurés sont proposés
+  3. Recommencez pour chaque site
+
+  Les entrées créées avant la prise en charge de plusieurs sites continuent d'utiliser le site par défaut du compte.
 </details>
 
 ### Reconfiguration
