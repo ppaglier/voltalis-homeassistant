@@ -16,4 +16,4 @@ class SetDeviceTemperatureCommand(CustomModel):
     device: DeviceDto
     temperature: float | None = None
     mode: DeviceModeEnum = DeviceModeEnum.TEMPERATURE
-    duration_hours: int | None = None
+    duration_hours: float | None = None

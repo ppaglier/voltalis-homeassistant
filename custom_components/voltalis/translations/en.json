@@ -193,7 +193,7 @@
         },
         "duration_hours": {
           "name": "Duration (hours)",
-          "description": "How long to stay in manual mode (in hours). Default is unlimited (until further notice)."
+          "description": "How long to stay in manual mode (in hours, fractions allowed, e.g. 1.5 for 1 h 30). Default is unlimited (until further notice)."
         }
       }
     },

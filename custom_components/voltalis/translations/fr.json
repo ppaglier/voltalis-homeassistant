@@ -193,7 +193,7 @@
         },
         "duration_hours": {
           "name": "Durée (heures)",
-          "description": "Combien de temps rester en mode manuel (en heures). La valeur par défaut est illimitée (jusqu'à nouvel ordre)."
+          "description": "Combien de temps rester en mode manuel (en heures, décimales acceptées, par ex. 1.5 pour 1 h 30). La valeur par défaut est illimitée (jusqu'à nouvel ordre)."
         }
       }
     },
