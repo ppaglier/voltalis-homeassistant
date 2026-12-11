@@ -492,7 +492,7 @@ Set the device to manual mode with a specific preset or temperature for a define
 **Parameters:**
 - `preset_mode` (optional): The preset mode to apply (comfort, eco, frost_protection, none)
 - `temperature` (optional): Target temperature in Celsius. If set, the device will use temperature mode
-- `duration_hours` (optional): How long to stay in manual mode (in hours). If not specified, stays in manual mode until further notice
+- `duration_hours` (optional): How long to stay in manual mode (in hours, fractions allowed, e.g. `1.5` for 1 h 30). If not specified, stays in manual mode until further notice
 
 **Examples:**
 

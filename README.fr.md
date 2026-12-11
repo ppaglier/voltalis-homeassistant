@@ -488,7 +488,7 @@ Définissez l'appareil en mode manuel avec un préset spécifique ou une tempér
 **Paramètres :**
 - `preset_mode` (optionnel) : Le mode préset à appliquer (confort, économie, protection_antigel, aucun)
 - `temperature` (optionnel) : Température cible en Celsius. Si défini, l'appareil utilisera le mode température
-- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
+- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures, décimales acceptées, par ex. `1.5` pour 1 h 30). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
 
 **Exemples :**
 

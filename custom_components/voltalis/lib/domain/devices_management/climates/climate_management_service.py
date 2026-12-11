@@ -30,7 +30,7 @@ class ClimateManagementService:
         mode: DeviceModeEnum,
         temperature_target: float,
         is_on: bool = True,
-        duration_hours: int | None = None,
+        duration_hours: float | None = None,
     ) -> None:
         """Set manual mode for a device.
 
@@ -113,7 +113,7 @@ class ClimateManagementService:
         has_device_ecov: bool,
         fallback_mode: DeviceModeEnum = DeviceModeEnum.ECO,
         fallback_temperature: float = 16.0,
-        duration_hours: int | None = None,
+        duration_hours: float | None = None,
     ) -> None:
         """Turn off the device.
 
@@ -140,7 +140,7 @@ class ClimateManagementService:
 
         await self.__voltalis_provider.set_manual_setting(manual_setting_id, setting)
 
-    def __calculate_end_date(self, duration_hours: int | None) -> tuple[datetime | None, bool]:
+    def __calculate_end_date(self, duration_hours: float | None) -> tuple[datetime | None, bool]:
         """Calculate end date and until_further_notice flag based on duration.
 
         Args:

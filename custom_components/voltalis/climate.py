@@ -52,7 +52,9 @@ async def async_setup_entry(
             vol.Required("entity_id"): cv.entity_ids,
             vol.Optional("preset_mode"): cv.string,
             vol.Optional("temperature"): vol.Coerce(float),
-            vol.Optional("duration_hours"): lambda v: None if v is None else cv.positive_int(v),
+            vol.Optional("duration_hours"): vol.Any(
+                None, vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False))
+            ),
         },
         "async_service_set_manual_mode",
     )

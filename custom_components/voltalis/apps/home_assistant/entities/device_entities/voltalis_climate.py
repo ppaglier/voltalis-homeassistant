@@ -248,7 +248,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         self,
         preset_mode: DeviceCurrentPresetEnum | None = None,
         temperature: float | None = None,
-        duration_hours: int | None = None,
+        duration_hours: float | None = None,
     ) -> None:
         """Service action to set manual mode with preset or temperature."""
 
@@ -324,7 +324,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
                 device=device,
                 mode=target_mode,
                 temperature=target_temp,
-                duration_hours=int(duration_hours),
+                duration_hours=duration_hours,
             )
         )
 
