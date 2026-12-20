@@ -14,6 +14,8 @@ We would love for you to contribute and help make it even better than it is toda
 
 ## Getting Started
 
+Before your first change, read the [Developer Guide](DEV_GUIDE.md) and the [architecture](docs/architecture.md).
+
 ### Prerequisites
 
 - Python 3.14+
@@ -257,7 +259,7 @@ We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
    - Click "Create a new release"
    - Tag: `0.X.Y-beta` (matching the version you updated)
    - Title: `0.X.Y-beta`
-   - Description: Use the [Release Template](.github/RELEASE_TEMPLATE.md)
+   - Description: Use the [Release Template](.github/release_template.md)
    - **Target**: Select `dev` branch
    - **Check**: "Set as a pre-release"
    - Publish the release
@@ -282,7 +284,7 @@ We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
    - Click "Create a new release"
    - Tag: `0.X.Y` (matching the version you updated)
    - Title: `0.X.Y`
-   - Description: Use the [Release Template](.github/RELEASE_TEMPLATE.md)
+   - Description: Use the [Release Template](.github/release_template.md)
    - **Target**: Select `main` branch
    - Publish the release
 
@@ -292,7 +294,7 @@ We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
 
 All release notes are managed in [GitHub Releases](https://github.com/ppaglier/voltalis-homeassistant/releases).
 
-Use the [Release Template](.github/RELEASE_TEMPLATE.md) when creating a new release.
+Use the [Release Template](.github/release_template.md) when creating a new release.
 
 ## Questions?
 

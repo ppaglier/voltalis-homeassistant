@@ -1,0 +1,134 @@
+# Architecture
+
+The integration has two parts:
+
+- **`lib/`**: a library that knows the Voltalis business rules and API. It can be tested without starting Home Assistant.
+- **`apps/home_assistant/`** and the platform files: a thin layer that wires the library into Home Assistant.
+
+```mermaid
+flowchart LR
+    ENT["Entities"] -- read --> COORD["Coordinators"]
+    ENT -- actions --> APP
+    COORD --> APP["lib/application<br/>handlers"]
+    APP --> DOM["lib/domain<br/>models · rules · interfaces"]
+    INFRA["lib/infrastructure<br/>HTTP client · API provider"] -. implements .-> DOM
+    INFRA --> API[("Voltalis API")]
+    COORD --> PUB["Statistics publisher"] --> REC[("Recorder")]
+```
+
+## Directory map
+
+```
+custom_components/voltalis/
+├── __init__.py, config_flow.py, const.py
+├── climate.py, sensor.py, select.py, switch.py, water_heater.py   # platforms: create entities
+├── apps/home_assistant/
+│   ├── home_assistant_module.py   # builds everything, setup / unload
+│   ├── coordinators/              # polling, one per data type
+│   ├── entities/                  # device, system and energy-contract entities
+│   ├── stats_publishers/          # energy statistics (see energy-statistics.md)
+│   └── migrations/                # renames legacy unique IDs on upgrade
+└── lib/
+    ├── voltalis_module.py         # creates every handler
+    ├── domain/                    # models, enums, builders, exceptions, interfaces
+    ├── application/               # one handler per use case (+ commands, queries, DTOs)
+    └── infrastructure/            # aiohttp client, Voltalis API provider, API DTOs, stubs
+```
+
+`domain/` and `application/` are split by business area: `devices_management`, `energy_contracts` and `programs_management`. Tests sit next to the code they cover, in a `tests/` folder. Home Assistant end-to-end tests are in `custom_components/voltalis/tests/`.
+
+## The library (`lib/`)
+
+**Domain.** The domain holds the Pydantic models (`Device`, `ManualSetting`, `EnergyContract`, `EnergyRecord`, `Program`…), the enums and the exceptions (`VoltalisAuthenticationException`, `VoltalisConnectionException`, `VoltalisValidationException`). It also defines three interfaces:
+
+- `VoltalisProvider`: all Voltalis data access;
+- `HttpClient`;
+- `DateProvider`.
+
+Every model has a builder (`DeviceBuilder().with_id(1).build()`) that tests use to create data.
+
+**Application.** One handler per use case, with a `handle(...)` method. Handlers come in three kinds:
+
+- *fetchers* called by coordinators, such as `GetDevicesHandler`;
+- *derivers* that turn cached data into Home Assistant concepts with no I/O, such as `GetClimateModeHandler` or `GetDevicePresetHandler`;
+- *actions* called by entities, such as `SetDevicePresetHandler`.
+
+Every device action ends up as an update of the device's Voltalis *manual setting* (`ClimateManagementService`). Programs are switched on and off with `toggle_program`. `VoltalisModule.setup_handlers()` creates all the handlers.
+
+**Infrastructure.**
+
+- `VoltalisClientAiohttp` handles the HTTP side:
+  - login, then reads the default `site_id` from `/api/account/me`;
+  - adds the Bearer token to every request and fills in the `{site_id}` route placeholder;
+  - on a 401, logs in again and retries **once**.
+- `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
+  - checks every payload against a DTO in `dtos/voltalis_api/`;
+  - converts the DTOs into domain models;
+  - turns HTTP and validation errors into `Voltalis*Exception`.
+- Endpoints are listed in [voltalis-api.md](voltalis-api.md).
+
+**Conversion tables.** `lib/` never imports Home Assistant: the ruff rule `TID251` (`pyproject.toml`) forbids any `homeassistant` or `custom_components.voltalis.const` import there. The library has its own enums (`ClimateModeEnum`, `ClimateActionEnum`, `DeviceCurrentPresetEnum`, `DeviceCurrentModeEnum`, `WaterHeaterCurrentOperationEnum`). `apps/home_assistant/converters.py` holds one table per enum, library → Home Assistant (`*_TO_HA`), and its reverse (`*_FROM_HA`), built automatically and checked to be one-to-one. Entities convert every value they read or write with these tables, even when both sides use the same string, so a change in Home Assistant or in the library only touches the tables. The Home Assistant values are entity states seen by users (automations, translations): `test_converters.py` pins them. The Voltalis API ↔ library direction lives in the DTOs of `lib/infrastructure/`.
+
+## The Home Assistant layer
+
+### Setup and unload
+
+`VoltalisHomeAssistantModule.async_setup_entry` runs these steps in order:
+
+1. log in. A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow);
+2. store the module and the `site_id` in `entry.runtime_data`;
+3. create the coordinators and run their first refresh in parallel;
+4. migrate legacy unique IDs;
+5. set up the platforms;
+6. remove devices that have no entities left;
+7. start the statistics publisher. After a new entry or a reconfigure, it also starts a one-year backfill in the background.
+
+Unload runs in reverse: cancel the backfill, stop the publisher, unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry.
+
+All logs go through the `custom_components.voltalis` logger and its children. The `log_level` option sets its level, so it also applies to the HTTP client and the provider.
+
+### Coordinators
+
+They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and returns a `dict[id, …]`.
+
+| Coordinator | Refresh |
+|---|---|
+| devices, device health, programs | every minute |
+| energy contract | every day |
+| live power | at HH:00, :10, :20, :30, :40, :50 |
+| daily energy | at HH:05, once the previous hour is complete |
+
+The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists.
+
+`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow. Each outage is logged only once (`_was_unavailable`).
+
+### Entities
+
+`VoltalisBaseEntity` has three subclasses:
+
+- `VoltalisDeviceEntity`: one Home Assistant device per appliance;
+- `VoltalisSystemEntity`: a single "Voltalis" device;
+- `VoltalisEnergyContractEntity`.
+
+An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
+
+Entities read from their coordinator and write through a handler, then ask the coordinator to refresh. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+
+### Migrations on upgrade
+
+Old versions used IDs without the site prefix and different suffixes (`device_daily_consumption`, `live_consumption`…). `migrations/energy_migration.py` runs at **every** setup, before the platforms are set up, so it must stay idempotent. It does three things:
+
+- adds `{site_id}_` to device identifiers;
+- renames entity unique IDs through `CUSTOM_SUFFIX_MAPPING`, trying the longest suffix first;
+- clears the old energy statistics, which external statistics have replaced.
+
+Entity IDs and user customisations are kept.
+
+**Renaming a translation key changes the unique ID.** Add the old and new keys to `CUSTOM_SUFFIX_MAPPING` and keep the existing entries.
+
+## Why it is built this way
+
+- **Separate library.** The Voltalis rules are the complicated part: mapping modes and programming to Home Assistant presets, building manual settings, peak and off-peak tariffs. In the library they get fast unit tests, and the undocumented API stays behind a single interface.
+- **One coordinator per data type.** Data refreshes at the rate it actually changes, and a failing endpoint only affects its own entities.
+- **External statistics for energy.** Voltalis reports consumption per hour, after the fact. See [energy-statistics.md](energy-statistics.md).
+- **IDs prefixed with the site.** Two accounts or sites can no longer collide.
