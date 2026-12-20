@@ -1,5 +1,4 @@
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.recorder import DATA_INSTANCE, get_instance
@@ -8,32 +7,6 @@ from custom_components.voltalis.const import DOMAIN
 
 if TYPE_CHECKING:
     from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
-from homeassistant.components.recorder.core import Recorder
-from homeassistant.components.recorder.db_schema import Statistics
-from homeassistant.components.recorder.tasks import RecorderTask
-from homeassistant.components.recorder.util import session_scope
-
-
-@dataclass(slots=True)
-class ClearLongTermStatisticsTask(RecorderTask):
-    """Clear long-term statistics without removing short-term statistics or metadata."""
-
-    statistic_ids: list[str]
-
-    @override
-    def run(self, instance: Recorder) -> None:
-        """Remove long-term statistics from the recorder database."""
-        with session_scope(session=instance.get_session()) as session:
-            metadata = instance.statistics_meta_manager.get_many(
-                session,
-                statistic_ids=set(self.statistic_ids),
-            )
-            metadata_ids = [metadata_id for metadata_id, _ in metadata.values()]
-            if metadata_ids:
-                session.query(Statistics).filter(Statistics.metadata_id.in_(metadata_ids)).delete(
-                    synchronize_session=False
-                )
-
 
 # Suffix mapping: {"old_suffix": "new_suffix"}
 CUSTOM_SUFFIX_MAPPING: dict[str, str] = {
