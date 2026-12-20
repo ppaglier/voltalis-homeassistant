@@ -110,13 +110,13 @@ warn_required_dynamic_aliases = true
 [tool.poetry.dependencies]
 python = ">=3.14.3,<4.0"
 taskipy = "^1.14.1"
-homeassistant = "^2026.10.2"
+homeassistant = "^2026.10.4"
 pydantic = "^2.13.5"
 
 
 [tool.poetry.group.dev.dependencies]
-ruff = "^0.17.1"
-mypy = "^2.4.0"
+ruff = "^0.17.8"
+mypy = "^2.5.0"
 
 
 [tool.poetry.group.test.dependencies]
@@ -125,7 +125,7 @@ dictdiffer = "^0.10.0"
 pytest-env = "^1.7.1"
 pytest-cov = "^7.1.0"
 pytest-aiohttp = "^1.1.0"
-pytest-homeassistant-custom-component = "^0.13.355"
+pytest-homeassistant-custom-component = "^0.13.375"
 
 
 [build-system]
