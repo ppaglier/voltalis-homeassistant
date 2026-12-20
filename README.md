@@ -76,7 +76,7 @@ Before installing this integration, you need:
 
 - A valid Voltalis account (the email and password you use to connect to the Voltalis mobile app or website)
 - At least one Voltalis device installed and configured in your home
-- Home Assistant 2024.1.0 or newer
+- Home Assistant 2025.10.3 or newer
 
 ### Installation via HACS (Recommended)
 
