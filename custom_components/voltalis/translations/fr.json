@@ -81,13 +81,13 @@
         "name": "Puissance actuelle"
       },
       "system_energy_daily": {
-        "name": "Énergie journalière"
+        "name": "Énergie du jour (1 h de retard)"
       },
       "system_energy_daily_peak": {
-        "name": "Énergie journalière (Heures pleines)"
+        "name": "Énergie du jour heures pleines (1 h de retard)"
       },
       "system_energy_daily_off-peak": {
-        "name": "Énergie journalière (Heures creuses)"
+        "name": "Énergie du jour heures creuses (1 h de retard)"
       },
       "system_energy_cost": {
         "name": "Coût de l'énergie"
@@ -98,14 +98,23 @@
       "system_energy_cost_off-peak": {
         "name": "Coût de l'énergie (Heures creuses)"
       },
+      "statistic_energy": {
+        "name": "Énergie"
+      },
+      "statistic_energy_peak": {
+        "name": "Énergie (Heures pleines)"
+      },
+      "statistic_energy_off-peak": {
+        "name": "Énergie (Heures creuses)"
+      },
       "device_energy_daily": {
-        "name": "Énergie journalière"
+        "name": "Énergie du jour (1 h de retard)"
       },
       "device_energy_daily_peak": {
-        "name": "Énergie journalière (Heures pleines)"
+        "name": "Énergie du jour heures pleines (1 h de retard)"
       },
       "device_energy_daily_off-peak": {
-        "name": "Énergie journalière (Heures creuses)"
+        "name": "Énergie du jour heures creuses (1 h de retard)"
       },
       "device_programming": {
         "name": "Programmation",

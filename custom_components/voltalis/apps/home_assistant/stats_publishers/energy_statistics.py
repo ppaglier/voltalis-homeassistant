@@ -48,8 +48,9 @@ class VoltalisEnergyStatisticsPublisher:
     Home Assistant was stopped are caught up at the next update. Values that Voltalis corrects after they
     were published are ignored.
 
-    With no statistic stored yet, the first update imports HISTORY_DAYS days of history. It runs in the
-    background and shows a notification while it lasts.
+    When a series has no statistic yet (first setup, new device, new tariff), the update imports
+    HISTORY_DAYS days of history: series that already have rows keep only their newer hours. It runs in
+    the background and shows a notification while it lasts.
     """
 
     HISTORY_DAYS = 365
@@ -81,6 +82,7 @@ class VoltalisEnergyStatisticsPublisher:
         self.__lock = asyncio.Lock()
         self.__remove_listener: Callable[[], None] | None = None
         self.__update_task: asyncio.Task[None] | None = None
+        self.__imported_statistic_ids: set[str] = set()
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -132,21 +134,54 @@ class VoltalisEnergyStatisticsPublisher:
         """Append every hour Voltalis returns after the last statistic stored by the Recorder."""
         async with self.__lock:
             today = self.__date_provider.get_now().date()
-            reference = await self.__get_last_statistic(self.__get_statistic_id(stat_suffix="system_energy_daily"))
+            today_data = self.__energy_coordinator.data or {}
 
-            is_first_import = reference is None
-            first_day = today - timedelta(days=self.HISTORY_DAYS) if reference is None else self.__day_of(reference)
+            # Every series resumes from its own last row; a series with no row yet needs the history
+            statistic_ids = self.__get_statistic_ids(today_data)
+            last_statistics = [await self.__get_last_statistic(statistic_id) for statistic_id in statistic_ids]
+            missing_ids = {
+                statistic_id
+                for statistic_id, last_statistic in zip(statistic_ids, last_statistics, strict=True)
+                if last_statistic is None and statistic_id not in self.__imported_statistic_ids
+            }
+            known_days = [self.__day_of(last_statistic) for last_statistic in last_statistics if last_statistic]
+
+            is_history_import = bool(missing_ids) or not known_days
+            first_day = today - timedelta(days=self.HISTORY_DAYS) if is_history_import else min(known_days)
             self.__logger.debug("Updating Voltalis energy statistics since %s", first_day)
 
-            if is_first_import:
+            if is_history_import:
                 await self.__async_show_import_notification()
             try:
                 await self.__async_publish_past_days(first_day, today)
                 # Today's completed hours come from the energy coordinator: no extra API call
-                await self.__async_publish(self.__energy_coordinator.data or {})
+                await self.__async_publish(today_data)
             finally:
-                if is_first_import:
+                if is_history_import:
+                    # A series Voltalis has no data for must not start a new import at every update
+                    self.__imported_statistic_ids.update(missing_ids)
                     persistent_notification.async_dismiss(self.__hass, self.NOTIFICATION_ID)
+
+    def __get_statistic_ids(self, today_data: dict[int, DeviceEnergy]) -> list[str]:
+        """IDs of every series the contracts and today's devices should have."""
+        statistic_ids: list[str] = []
+        for energy_contract in self.__energy_contract_coordinator.data.values():
+            for suffix in self.__get_tariff_suffixes(energy_contract):
+                statistic_ids.append(self.__get_statistic_id(stat_suffix=f"system_energy_daily{suffix}"))
+                statistic_ids.append(self.__get_statistic_id(stat_suffix=f"system_energy_cost{suffix}"))
+                statistic_ids.extend(
+                    self.__get_statistic_id(stat_suffix=f"device_energy_daily{suffix}", device_id=device_id)
+                    for device_id, device_energy in today_data.items()
+                    # A device with no record yet today could not create its series
+                    if device_energy.daily_energy_records
+                )
+        return statistic_ids
+
+    @staticmethod
+    def __get_tariff_suffixes(energy_contract: EnergyContract) -> tuple[str, ...]:
+        if energy_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK:
+            return ("", f"_{PEAK}", f"_{OFF_PEAK}")
+        return ("",)
 
     async def __async_publish_past_days(self, first_day: date, today: date) -> None:
         """Fetch complete days from first_day to yesterday and publish them in batches."""
@@ -176,12 +211,8 @@ class VoltalisEnergyStatisticsPublisher:
         )
 
         for energy_contract in self.__energy_contract_coordinator.data.values():
-            sensor_types: tuple[str | None, ...] = (None,)
-            if energy_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK:
-                sensor_types = (None, PEAK, OFF_PEAK)
-
-            for sensor_type in sensor_types:
-                suffix = f"_{sensor_type}" if sensor_type else ""
+            for suffix in self.__get_tariff_suffixes(energy_contract):
+                sensor_type = suffix.removeprefix("_") or None
 
                 await self.__async_publish_series(
                     stat_suffix=f"system_energy_daily{suffix}",
@@ -324,7 +355,11 @@ class VoltalisEnergyStatisticsPublisher:
 
     def __get_statistic_name(self, *, stat_suffix: str, translations: dict[str, str], device_id: int | None) -> str:
         """Build the display name stored with an external statistic: device name + translated label."""
-        label = translations.get(f"component.{DOMAIN}.entity.sensor.{stat_suffix}.name")
+        # Energy series have their own label: the entity names mention a delay that statistics do not have
+        label_key = stat_suffix.replace("system_energy_daily", "statistic_energy").replace(
+            "device_energy_daily", "statistic_energy"
+        )
+        label = translations.get(f"component.{DOMAIN}.entity.sensor.{label_key}.name")
         if label is None:
             label = stat_suffix.removeprefix("system_").removeprefix("device_").replace("_", " ")
 

@@ -3,11 +3,12 @@
 import logging
 from collections.abc import Callable, Generator
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Any, cast
 
 import pytest
 from homeassistant.components.recorder import Recorder
-from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.components.recorder.statistics import get_metadata, statistics_during_period
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
@@ -320,3 +321,44 @@ async def test_failed_update_is_logged_and_does_not_raise(
     assert "Voltalis energy statistics update failed" in caplog.text
     assert await fixture.get_statistics(SYSTEM_ENERGY) == []
     await fixture.publisher.async_stop()
+
+
+@pytest.mark.integration
+async def test_a_new_series_gets_the_history_without_duplicating_the_others(fixture: PublisherFixture) -> None:
+    yesterday = TODAY - timedelta(days=1)
+    fixture.publisher.HISTORY_DAYS = 2
+    fixture.given_api_records({1: [record(yesterday, 8, 10.0)]})
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0)]})
+    await fixture.publisher.async_update()
+
+    # Device 2 appears: Voltalis has its history too
+    fixture.given_api_records({1: [record(yesterday, 8, 10.0)], 2: [record(yesterday, 9, 7.0)]})
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0), record(TODAY, 9, 1.0)], 2: [record(TODAY, 9, 3.0)]})
+    await fixture.publisher.async_update()
+
+    assert await fixture.get_statistics("voltalis:site_2_device_energy_daily") == [
+        (hour(yesterday, 9), 7.0, 7.0),
+        (hour(TODAY, 9), 3.0, 10.0),
+    ]
+    # The existing series only got the new hour
+    assert await fixture.get_statistics(DEVICE_1_ENERGY) == [
+        (hour(yesterday, 8), 10.0, 10.0),
+        (hour(TODAY, 8), 20.0, 30.0),
+        (hour(TODAY, 9), 1.0, 31.0),
+    ]
+
+
+@pytest.mark.integration
+async def test_statistic_names_use_the_statistic_labels(fixture: PublisherFixture) -> None:
+    fixture.publisher.HISTORY_DAYS = 0
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0)]})
+
+    await fixture.publisher.async_update()
+    await async_wait_recording_done(fixture.hass)
+
+    metadata = await get_instance(fixture.hass).async_add_executor_job(
+        partial(get_metadata, fixture.hass, statistic_ids={SYSTEM_ENERGY, SYSTEM_COST})
+    )
+    # Not the entity name, which mentions the one-hour delay
+    assert metadata[SYSTEM_ENERGY][1]["name"] == "Voltalis energy"
+    assert metadata[SYSTEM_COST][1]["name"] == "Voltalis energy cost"

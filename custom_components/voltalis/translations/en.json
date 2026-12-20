@@ -81,13 +81,13 @@
         "name": "Live power"
       },
       "system_energy_daily": {
-        "name": "Daily energy"
+        "name": "Energy today (1 h delay)"
       },
       "system_energy_daily_peak": {
-        "name": "Daily energy (Peak)"
+        "name": "Energy today peak (1 h delay)"
       },
       "system_energy_daily_off-peak": {
-        "name": "Daily energy (Off-Peak)"
+        "name": "Energy today off-peak (1 h delay)"
       },
       "system_energy_cost": {
         "name": "Energy cost"
@@ -98,14 +98,23 @@
       "system_energy_cost_off-peak": {
         "name": "Energy cost (Off-Peak)"
       },
+      "statistic_energy": {
+        "name": "Energy"
+      },
+      "statistic_energy_peak": {
+        "name": "Energy (Peak)"
+      },
+      "statistic_energy_off-peak": {
+        "name": "Energy (Off-Peak)"
+      },
       "device_energy_daily": {
-        "name": "Daily energy"
+        "name": "Energy today (1 h delay)"
       },
       "device_energy_daily_peak": {
-        "name": "Daily energy (Peak)"
+        "name": "Energy today peak (1 h delay)"
       },
       "device_energy_daily_off-peak": {
-        "name": "Daily energy (Off-Peak)"
+        "name": "Energy today off-peak (1 h delay)"
       },
       "device_programming": {
         "name": "Programming",

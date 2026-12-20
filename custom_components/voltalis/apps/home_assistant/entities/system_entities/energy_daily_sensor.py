@@ -28,6 +28,8 @@ class VoltalisSystemEnergyDailySensor(VoltalisSystemEntity, SensorEntity):  # py
         suffix = f"_{sensor_type}" if sensor_type else ""
         self.__sensor_type = sensor_type
         self._attr_translation_key = f"system_energy_daily{suffix}"
+        # Keep the entity ID the sensor had before its name mentioned the one-hour delay
+        self.entity_id = f"sensor.voltalis_daily_energy{suffix.replace('-', '_')}"
         super().__init__(
             entry,
             entry.runtime_data.voltalis_home_assistant_module.device_energy_daily_coordinator,
