@@ -64,7 +64,17 @@ target-version = "py314"
 
 [tool.ruff.lint]
 # Enable pycodestyle (`E`) and Pyflakes (`F`) codes by default.
-select = ["E", "F", "D101", "D104", "D105", "D106", "W291", "W292", "I001"]
+select = ["E", "F", "D101", "D104", "D105", "D106", "W291", "W292", "I001", "TID251"]
+
+# lib/ must not depend on Home Assistant (see docs/architecture.md).
+# TID251 is only enforced on lib/ code, not on its tests.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"homeassistant".msg = "lib/ must stay independent of Home Assistant (see docs/architecture.md)"
+"custom_components.voltalis.const".msg = "const.py imports Home Assistant: lib/ must not use it"
+
+[tool.ruff.lint.per-file-ignores]
+"!custom_components/voltalis/lib/**" = ["TID251"]
+"custom_components/voltalis/lib/**/tests/**" = ["TID251"]
 
 
 [tool.ruff.lint.pycodestyle]
