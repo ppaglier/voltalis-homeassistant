@@ -27,12 +27,9 @@ class GetDevicesHandler:
         result: dict[int, DeviceDto] = {}
         for device_id, device in devices.items():
             if device.type not in [DeviceTypeEnum.HEATER, DeviceTypeEnum.WATER_HEATER]:
-                self.__logger.debug(f"Skipping unsupported device type: {device.type}")
+                self.__logger.debug("Skipping unsupported device type: %s", device.type)
                 continue
 
-            result[device_id] = DeviceDto(
-                **device.model_dump(),
-                manual_setting=devices_manual_settings.get(device_id),
-            )
+            result[device_id] = DeviceDto.from_device(device, devices_manual_settings.get(device_id))
 
         return result

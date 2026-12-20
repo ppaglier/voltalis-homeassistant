@@ -17,7 +17,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.helpers.translation import async_get_translations
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter
 
@@ -42,7 +41,7 @@ class VoltalisEnergyStatisticsPublisher:
         site_id: str,
         logger: Logger,
         device_consumption_coordinator: BaseVoltalisCoordinator[dict[int, DeviceEnergy]],
-        energy_contract_coordinator: DataUpdateCoordinator[dict[int, EnergyContract]],
+        energy_contract_coordinator: BaseVoltalisCoordinator[dict[int, EnergyContract]],
         daily_consumption_handler: GetDevicesDailyEnergyHandler,
     ) -> None:
         self.__hass = hass
