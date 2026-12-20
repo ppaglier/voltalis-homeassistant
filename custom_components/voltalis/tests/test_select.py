@@ -8,6 +8,7 @@ from homeassistant.components.select.const import DOMAIN as SELECT_DOMAIN
 from homeassistant.const import ATTR_OPTION
 from homeassistant.core import HomeAssistant
 
+from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 
@@ -16,10 +17,10 @@ from custom_components.voltalis.lib.domain.devices_management.presets.preset_enu
 @pytest.mark.parametrize(
     "entity_id,expected_state",
     [
-        ("select.heater_1_preset", DeviceCurrentPresetEnum.ECO.value),
-        ("select.heater_2_preset", DeviceCurrentPresetEnum.OFF.value),
+        ("select.heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ECO]),
+        ("select.heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
         ("select.water_heater_1_preset", "unknown"),
-        ("select.water_heater_2_preset", DeviceCurrentPresetEnum.OFF.value),
+        ("select.water_heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
         ("select.voltalis_program", "internal_program-none"),
     ],
 )
@@ -40,10 +41,10 @@ async def test_select_entity_setup(
 @pytest.mark.parametrize(
     "entity_id,option_to_select",
     [
-        ("select.heater_1_preset", DeviceCurrentPresetEnum.COMFORT.value),
-        ("select.heater_2_preset", DeviceCurrentPresetEnum.ECO.value),
-        ("select.water_heater_1_preset", DeviceCurrentPresetEnum.OFF.value),
-        ("select.water_heater_2_preset", DeviceCurrentPresetEnum.ON.value),
+        ("select.heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.COMFORT]),
+        ("select.heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ECO]),
+        ("select.water_heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
+        ("select.water_heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ON]),
         ("select.voltalis_program", "Morning Program"),
     ],
 )

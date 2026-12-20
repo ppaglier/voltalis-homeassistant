@@ -2,6 +2,10 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import callback
 from propcache.api import cached_property
 
+from custom_components.voltalis.apps.home_assistant.converters import (
+    DEVICE_MODE_FROM_HA,
+    DEVICE_MODE_TO_HA,
+)
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
 )
@@ -20,7 +24,7 @@ class VoltalisDeviceCurrentModeSensor(VoltalisDeviceEntity, SensorEntity):  # py
     """Select entity for Voltalis heating device mode."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = [option for option in DeviceCurrentModeEnum]
+    _attr_options = list(DEVICE_MODE_TO_HA.values())
     _attr_translation_key = "device_current_mode"
 
     def __init__(self, entry: VoltalisConfigEntry, device: DeviceDto) -> None:
@@ -30,7 +34,7 @@ class VoltalisDeviceCurrentModeSensor(VoltalisDeviceEntity, SensorEntity):  # py
     @cached_property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
-        current = self.native_value
+        current = DEVICE_MODE_FROM_HA.get(str(self.native_value)) if self.native_value is not None else None
         if current is not None:
             if current == DeviceCurrentModeEnum.COMFORT:
                 return "mdi:home-thermometer"
@@ -56,12 +60,13 @@ class VoltalisDeviceCurrentModeSensor(VoltalisDeviceEntity, SensorEntity):  # py
             return
 
         # Check if device is off
-        self._attr_native_value = self._voltalis_module.get_device_mode_handler.handle(
+        current_mode = self._voltalis_module.get_device_mode_handler.handle(
             GetDeviceModeQuery(
                 is_on=device.programming.is_on,
                 mode=device.programming.mode,
             )
         )
+        self._attr_native_value = DEVICE_MODE_TO_HA[current_mode] if current_mode is not None else None
 
         self.async_write_ha_state()
 

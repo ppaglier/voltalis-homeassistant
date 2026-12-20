@@ -1,7 +1,6 @@
 from datetime import datetime
 
 import pytest
-from homeassistant.components.climate.const import HVACAction
 
 from custom_components.voltalis.lib.application.devices_management.commands.set_climate_action_command import (
     SetClimateActionCommand,
@@ -10,6 +9,7 @@ from custom_components.voltalis.lib.application.devices_management.dtos.device_d
 from custom_components.voltalis.lib.application.devices_management.tests.device_management_fixture import (
     DeviceManagementFixture,
 )
+from custom_components.voltalis.lib.domain.devices_management.climates.climate_enum import ClimateActionEnum
 from custom_components.voltalis.lib.domain.devices_management.climates.manual_setting_builder import (
     ManualSettingBuilder,
 )
@@ -47,7 +47,7 @@ async def test_set_climate_action_turns_off_device(
     await fixture.set_climate_action_handler.handle(
         SetClimateActionCommand(
             device=DeviceDto.from_device(device, manual_setting),
-            action=HVACAction.OFF,
+            action=ClimateActionEnum.OFF,
         )
     )
 
@@ -92,7 +92,7 @@ async def test_set_climate_action_turns_on_device(
     await fixture.set_climate_action_handler.handle(
         SetClimateActionCommand(
             device=DeviceDto.from_device(device, manual_setting),
-            action=HVACAction.HEATING,
+            action=ClimateActionEnum.HEATING,
         )
     )
 
@@ -139,7 +139,7 @@ async def test_set_climate_action_auto_disables_manual_mode(
     await fixture.set_climate_action_handler.handle(
         SetClimateActionCommand(
             device=DeviceDto.from_device(device, manual_setting),
-            action=HVACAction.IDLE,
+            action=ClimateActionEnum.IDLE,
         )
     )
 
@@ -167,7 +167,7 @@ async def test_set_climate_action_without_manual_settings(
         await fixture.set_climate_action_handler.handle(
             SetClimateActionCommand(
                 device=DeviceDto.from_device(device, None),
-                action=HVACAction.IDLE,
+                action=ClimateActionEnum.IDLE,
             )
         )
 

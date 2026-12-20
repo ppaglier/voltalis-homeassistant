@@ -5,6 +5,13 @@ from homeassistant.components.climate.const import ClimateEntityFeature, HVACAct
 from homeassistant.exceptions import HomeAssistantError
 from propcache.api import cached_property
 
+from custom_components.voltalis.apps.home_assistant.converters import (
+    CLIMATE_ACTION_TO_HA,
+    CLIMATE_MODE_FROM_HA,
+    CLIMATE_MODE_TO_HA,
+    PRESET_FROM_HA,
+    PRESET_TO_HA,
+)
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
 )
@@ -43,6 +50,10 @@ from custom_components.voltalis.lib.application.devices_management.queries.get_d
 from custom_components.voltalis.lib.application.devices_management.queries.get_device_presets_query import (
     GetDevicePresetsQuery,
 )
+from custom_components.voltalis.lib.domain.devices_management.climates.climate_enum import (
+    ClimateActionEnum,
+    ClimateModeEnum,
+)
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
@@ -52,7 +63,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     """Climate entity for Voltalis heating devices."""
 
     _attr_temperature_unit = CLIMATE_UNIT
-    _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.AUTO]
+    _attr_hvac_modes = list(CLIMATE_MODE_TO_HA.values())
     _attr_target_temperature_step = CLIMATE_TEMP_STEP
     _attr_translation_key = "climate"
 
@@ -73,7 +84,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             )
         )
 
-        self._attr_preset_modes = [preset.value for preset in result.presets]
+        self._attr_preset_modes = [PRESET_TO_HA[preset] for preset in result.presets]
 
         # Determine supported features
         features = ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
@@ -141,38 +152,40 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         """Return current HVAC mode."""
         device = self._current_device
 
-        return self._voltalis_module.get_climate_mode_handler.handle(
+        climate_mode = self._voltalis_module.get_climate_mode_handler.handle(
             GetClimateModeQuery(
                 is_on=device.programming.is_on,
                 prog_type=device.programming.prog_type,
             )
         )
+        return CLIMATE_MODE_TO_HA[climate_mode]
 
     @cached_property
     def hvac_action(self) -> HVACAction:
         """Return current HVAC action."""
         device = self._current_device
 
-        return self._voltalis_module.get_climate_action_handler.handle(
+        climate_action = self._voltalis_module.get_climate_action_handler.handle(
             GetClimateActionQuery(
                 is_on=device.programming.is_on,
                 mode=device.programming.mode,
             )
         )
+        return CLIMATE_ACTION_TO_HA[climate_action]
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new HVAC mode."""
 
         mode_to_action = {
-            HVACMode.OFF: HVACAction.OFF,
-            HVACMode.HEAT: HVACAction.HEATING,
-            HVACMode.AUTO: HVACAction.IDLE,
+            ClimateModeEnum.OFF: ClimateActionEnum.OFF,
+            ClimateModeEnum.HEAT: ClimateActionEnum.HEATING,
+            ClimateModeEnum.AUTO: ClimateActionEnum.IDLE,
         }
 
         await self._voltalis_module.set_climate_action_handler.handle(
             SetClimateActionCommand(
                 device=self._current_device,
-                action=mode_to_action[hvac_mode],
+                action=mode_to_action[CLIMATE_MODE_FROM_HA[hvac_mode]],
             )
         )
 
@@ -212,7 +225,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         if device.manual_setting is None:
             raise HomeAssistantError(f"Device {device.id} does not support manual settings")
 
-        return self._voltalis_module.get_device_preset_handler.handle(
+        preset = self._voltalis_module.get_device_preset_handler.handle(
             GetDevicePresetQuery(
                 is_on=device.programming.is_on,
                 prog_type=device.programming.prog_type,
@@ -220,6 +233,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
                 climate_mode=True,
             )
         )
+        return PRESET_TO_HA[preset] if preset is not None else None
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set new preset mode."""
@@ -227,13 +241,21 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         await self._voltalis_module.set_device_preset_handler.handle(
             SetDevicePresetCommand(
                 device=self._current_device,
-                preset=DeviceCurrentPresetEnum(preset_mode),
+                preset=self.__preset_from_ha(preset_mode),
                 climate_mode=True,
             )
         )
 
         # Refresh coordinator data
         await self.coordinator.async_request_refresh()
+
+    @staticmethod
+    def __preset_from_ha(preset_mode: str) -> DeviceCurrentPresetEnum:
+        """Convert a Home Assistant preset to a library preset, rejecting unknown values."""
+        preset = PRESET_FROM_HA.get(preset_mode)
+        if preset is None:
+            raise HomeAssistantError(f"Unknown preset mode: {preset_mode}")
+        return preset
 
     # ------------------------------------------------------------------
     # Availability handling override
@@ -246,7 +268,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     # ------------------------------------------------------------------
     async def async_service_set_manual_mode(
         self,
-        preset_mode: DeviceCurrentPresetEnum | None = None,
+        preset_mode: str | None = None,
         temperature: float | None = None,
         duration_hours: int | None = None,
     ) -> None:
@@ -257,7 +279,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
                 SetDevicePresetCommand(
                     device=self._current_device,
                     temperature=temperature,
-                    preset=preset_mode,
+                    preset=self.__preset_from_ha(preset_mode),
                     duration_hours=duration_hours,
                 )
             )
@@ -308,7 +330,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
 
         # If the device is in temperature mode, we can boost by increasing the target temperature above comfort temp
         if (
-            self.preset_mode == DeviceCurrentPresetEnum.TEMPERATURE
+            self.preset_mode == PRESET_TO_HA[DeviceCurrentPresetEnum.TEMPERATURE]
             and device.programming.temperature_target is not None
         ):
             target_temp = device.programming.temperature_target + CLIMATE_BOOST_TEMP_INCREASE
