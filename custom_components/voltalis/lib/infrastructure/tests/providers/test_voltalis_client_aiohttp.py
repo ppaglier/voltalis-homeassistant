@@ -182,6 +182,34 @@ async def test_send_request_non_retryable_401(fixture: "VoltalisClientFixture") 
         await fixture.client.send_request(url="/api/site/{site_id}/no-retry", method="GET", can_retry=False)
 
 
+@pytest.mark.integration
+async def test_http_exception_does_not_keep_the_bearer_token(fixture: "VoltalisClientFixture") -> None:
+    """The Authorization header must be masked in the exception's request details."""
+
+    # Arrange
+    fixture.client.storage["auth_token"] = SecretStr("secret-token")
+    fixture.client.storage["site_id"] = "1"
+
+    def server_error_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
+        return MockHttpServer.StubResponse(status_code=500, data={})
+
+    fixture.server.set_request_handler(
+        url="/api/site/{site_id}/error",
+        method="GET",
+        new_request_handler=MockHttpServer.RequestHandler(handle=server_error_handler),
+    )
+
+    # Act
+    with pytest.raises(HttpClientException) as exc_info:
+        await fixture.client.send_request(url="/api/site/{site_id}/error", method="GET")
+
+    # Assert
+    assert exc_info.value.request is not None
+    headers = exc_info.value.request["headers"]
+    assert headers["Authorization"] == "***"
+    assert "secret-token" not in str(exc_info.value.request)
+
+
 class VoltalisClientFixture(BaseFixture):
     """VoltalisClientAiohttp fixture."""
 
