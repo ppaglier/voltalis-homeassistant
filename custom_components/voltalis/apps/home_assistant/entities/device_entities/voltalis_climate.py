@@ -18,6 +18,9 @@ from custom_components.voltalis.const import (
 from custom_components.voltalis.lib.application.devices_management.commands.disable_manual_mode_command import (
     DisableManualModeCommand,
 )
+from custom_components.voltalis.lib.application.devices_management.commands.set_climate_action_command import (
+    SetClimateActionCommand,
+)
 from custom_components.voltalis.lib.application.devices_management.commands.set_device_preset_command import (
     SetDevicePresetCommand,
 )
@@ -39,9 +42,6 @@ from custom_components.voltalis.lib.application.devices_management.queries.get_d
 )
 from custom_components.voltalis.lib.application.devices_management.queries.get_device_presets_query import (
     GetDevicePresetsQuery,
-)
-from custom_components.voltalis.lib.application.devices_management.queries.set_climate_action_command import (
-    SetClimateActionCommand,
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum

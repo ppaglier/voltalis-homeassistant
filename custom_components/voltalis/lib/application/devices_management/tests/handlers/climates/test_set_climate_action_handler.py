@@ -3,10 +3,10 @@ from datetime import datetime
 import pytest
 from homeassistant.components.climate.const import HVACAction
 
-from custom_components.voltalis.lib.application.devices_management.dtos.device_dto import DeviceDto
-from custom_components.voltalis.lib.application.devices_management.queries.set_climate_action_command import (
+from custom_components.voltalis.lib.application.devices_management.commands.set_climate_action_command import (
     SetClimateActionCommand,
 )
+from custom_components.voltalis.lib.application.devices_management.dtos.device_dto import DeviceDto
 from custom_components.voltalis.lib.application.devices_management.tests.device_management_fixture import (
     DeviceManagementFixture,
 )

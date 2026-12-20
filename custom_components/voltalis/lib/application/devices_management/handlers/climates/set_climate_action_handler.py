@@ -2,11 +2,11 @@ from logging import Logger
 
 from homeassistant.components.climate.const import HVACAction
 
+from custom_components.voltalis.lib.application.devices_management.commands.set_climate_action_command import (
+    SetClimateActionCommand,
+)
 from custom_components.voltalis.lib.application.devices_management.helpers.get_appropriate_temperature import (
     get_appropriate_temperature,
-)
-from custom_components.voltalis.lib.application.devices_management.queries.set_climate_action_command import (
-    SetClimateActionCommand,
 )
 from custom_components.voltalis.lib.domain.devices_management.climates.climate_management_service import (
     ClimateManagementService,

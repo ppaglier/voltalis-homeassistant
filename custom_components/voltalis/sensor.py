@@ -26,16 +26,16 @@ from custom_components.voltalis.apps.home_assistant.entities.device_entities.vol
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_programming_sensor import (
     VoltalisDeviceProgrammingSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.current_tariff_sensor import (
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.current_tariff_sensor import (
     VoltalisEnergyContractCurrentTariffSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.kwh_current_price_sensor import (
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.kwh_current_price_sensor import (
     VoltalisEnergyContractKwhCurrentPriceSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.kwh_price_sensor import (
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.kwh_price_sensor import (
     VoltalisEnergyContractKwhPriceSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.subscribed_power_sensor import (
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.subscribed_power_sensor import (
     VoltalisEnergyContractSubscribedPowerSensor,
 )
 from custom_components.voltalis.apps.home_assistant.entities.system_entities.energy_daily_sensor import (

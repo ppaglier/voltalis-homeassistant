@@ -29,9 +29,11 @@ from custom_components.voltalis.lib.application.devices_management.handlers.clim
 from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_device_mode_handler import (
     GetDeviceModeHandler,
 )
-from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices import GetDevicesHandler
 from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_daily_energy_handler import (  # noqa: E501
     GetDevicesDailyEnergyHandler,
+)
+from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_handler import (
+    GetDevicesHandler,
 )
 from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_health_handler import (
     GetDevicesHealthHandler,
