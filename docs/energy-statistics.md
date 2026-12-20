@@ -25,23 +25,31 @@ For each tariff of the contract: the base tariff alone, or base, `peak` and `off
 - The name shown is "<device name> <translated label>". Renaming a device in Home Assistant therefore renames its statistics at the next publication.
 - **Statistic IDs are a public contract.** Changing them cuts users off from their history.
 
+## How it publishes
+
+The publisher follows Home Assistant's `suez_water` integration. Each update:
+
+1. reads the last row stored for the whole-home series (`get_last_statistics`);
+2. fetches from the API every **complete day** from that row's day to yesterday. With no row yet, it starts `HISTORY_DAYS` (365) days ago;
+3. adds **today's completed hours** from the daily-energy coordinator, with no extra API call;
+4. for each series, keeps only the hours **after** that series' last row and continues its `sum`.
+
+Consequences:
+
+- **Hours missed while Home Assistant was stopped are caught up** at the next update, whatever the gap.
+- **Values Voltalis corrects after they were published are ignored**, as in `suez_water`. Nothing is ever rewritten.
+- Past days are written in batches of `DAYS_PER_BATCH` (30) days, so an interrupted import resumes where it stopped.
+- Each update waits for the Recorder to write its rows, so the next update reads them back.
+
 ## When it publishes
 
-- **Every hour.** The daily-energy coordinator refreshes at HH:05 and the publisher listens to it. Updates that arrive close together are merged into a single publication task. Publications never overlap, because a lock is shared with the backfill. For each series, the publisher reads the last stored row, then appends only newer hours and carries the `sum` forward.
-- **Backfill.** It runs after a **new entry** or a **reconfigure**, but not on a restart. It works as follows:
-  - the config flow sets a flag in `hass.data[DOMAIN]`, which setup reads;
-  - it runs in the background and shows a persistent notification until it is done;
-  - it fetches the full days from 365 days ago to yesterday;
-  - it merges the API values with the rows already stored, then **recalculates the sums** (`__build_replacement_statistics`);
-  - it is cancelled on unload.
-
-  To force a backfill, users can run *Reconfigure* on the integration.
+- **At setup**, in a background task, so the setup never waits for it. With no statistic stored yet, this first update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, or statistics deleted by the user, starts a new import.
+- **Every hour**, after the daily-energy coordinator refreshes at HH:05. If an update is still running (for example the history import), the refresh is skipped: the next update appends what it missed.
+- A failed update is logged and does not stop the next ones. Unload cancels a running update.
 
 Nothing is published when the Recorder is not loaded or when there is no energy contract.
 
 ## Points of attention
 
-- `add_statistic_listener` / `get_latest_value` compute today's value for each series, but no entity uses them yet.
-- `ClearLongTermStatisticsTask` in `migrations/energy_migration.py` is never called.
-- Translations are loaded again for every series on every publication.
-- The backfill makes 365 API calls, one after the other.
+- Costs use the contract's **current** prices, for history too.
+- A device added later only gets statistics from the day its first update fetches.

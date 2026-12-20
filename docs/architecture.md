@@ -81,9 +81,9 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 4. migrate legacy unique IDs;
 5. set up the platforms;
 6. remove devices that have no entities left;
-7. start the statistics publisher. After a new entry or a reconfigure, it also starts a one-year backfill in the background.
+7. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
 
-Unload runs in reverse: cancel the backfill, stop the publisher, unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry.
+Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry.
 
 All logs go through the `custom_components.voltalis` logger and its children. The `log_level` option sets its level, so it also applies to the HTTP client and the provider.
 

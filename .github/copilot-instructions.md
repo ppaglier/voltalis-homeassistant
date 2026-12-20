@@ -10,7 +10,7 @@ library and Home Assistant specific coordinators and entities.
 
 - `DEV_GUIDE.md`: setup, commands, where code goes, PR checklist
 - `docs/architecture.md`: layers, coordinators, entities, unique-ID migrations
-- `docs/energy-statistics.md`: Recorder external statistics and backfill
+- `docs/energy-statistics.md`: Recorder external statistics, catch-up and history import
 - `docs/voltalis-api.md`: Voltalis vocabulary and endpoints
 
 ## Architecture
