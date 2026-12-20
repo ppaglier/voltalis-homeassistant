@@ -477,13 +477,25 @@ async def test_api_provider_raises_validation_exception_on_invalid_payload(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("target_method", ["set_manual_setting", "get_manual_settings", "toggle_program"])
+@pytest.mark.parametrize(
+    "target_method",
+    [
+        "set_manual_setting",
+        "get_manual_settings",
+        "toggle_program",
+        "get_devices",
+        "get_devices_health",
+        "get_live_power",
+        "get_energy_contracts",
+        "get_programs",
+    ],
+)
 async def test_api_provider_raises_connection_exception_on_update_error(
     fixture: "VoltalisProviderFixture",
     monkeypatch: pytest.MonkeyPatch,
     target_method: str,
 ) -> None:
-    """Ensure update endpoints convert HttpClientException into VoltalisConnectionException."""
+    """Ensure every endpoint converts HttpClientException into VoltalisConnectionException."""
 
     provider = _require_api_provider(fixture)
 
@@ -507,10 +519,10 @@ async def test_api_provider_raises_connection_exception_on_update_error(
                     temperature_target=19.0,
                 ),
             )
-        elif target_method == "get_manual_settings":
-            await provider.get_manual_settings()
-        else:
+        elif target_method == "toggle_program":
             await provider.toggle_program(ProgramBuilder().with_id(1).with_type(ProgramTypeEnum.USER).build())
+        else:
+            await getattr(provider, target_method)()
 
 
 class VoltalisProviderFixture(BaseFixture):

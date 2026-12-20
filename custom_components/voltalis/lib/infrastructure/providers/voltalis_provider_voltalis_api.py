@@ -75,7 +75,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         try:
             parsed_devices = TypeAdapter(list[VoltalisDeviceDto]).validate_python(response.data)
         except ValidationError as err:
-            self.__logger.error("Error parsing health: %s", err)
+            self.__logger.error("Error parsing devices: %s", err)
             raise VoltalisValidationException(*err.args) from err
 
         devices = {device.id: device.to_device() for device in parsed_devices}
@@ -218,10 +218,14 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         self.__logger.info("Manual setting %s updated for appliance %s", manual_setting_id, setting.id_appliance)
 
     async def get_energy_contracts(self) -> dict[int, EnergyContract]:
-        response: HttpClientResponse[list[dict]] = await self._client.send_request(
-            url="/api/site/{site_id}/subscriber-contract",
-            method="GET",
-        )
+        response: HttpClientResponse[list[dict]]
+        try:
+            response = await self._client.send_request(
+                url="/api/site/{site_id}/subscriber-contract",
+                method="GET",
+            )
+        except HttpClientException as err:
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get energy contracts") from err
 
         parsed_contracts: list[VoltalisSubscriberContractDto]
         try:
