@@ -23,9 +23,7 @@ class VoltalisSystemLivePowerSensor(VoltalisSystemEntity, SensorEntity):  # pyri
 
     def __init__(self, entry: VoltalisConfigEntry) -> None:
         """Initialize the sensor entity."""
-        super().__init__(
-            entry, "energy_contract", entry.runtime_data.voltalis_home_assistant_module.live_power_coordinator
-        )
+        super().__init__(entry, entry.runtime_data.voltalis_home_assistant_module.live_power_coordinator)
 
     @callback
     def _handle_coordinator_update(self) -> None:

@@ -17,13 +17,10 @@ class VoltalisSystemEntity(VoltalisBaseEntity):
     def __init__(
         self,
         entry: VoltalisConfigEntry,
-        name: str,
         coordinator: BaseVoltalisCoordinator[dict[int, Any]],
     ) -> None:
         """Initialize the system entity."""
         super().__init__(entry, coordinator)
-
-        self._name = name
 
         # Unique id for Home Assistant
         unique_id = f"{entry.runtime_data.site_id}"

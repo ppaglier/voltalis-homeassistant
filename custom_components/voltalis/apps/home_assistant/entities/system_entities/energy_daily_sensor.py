@@ -30,7 +30,6 @@ class VoltalisSystemEnergyDailySensor(VoltalisSystemEntity, SensorEntity):  # py
         self._attr_translation_key = f"system_energy_daily{suffix}"
         super().__init__(
             entry,
-            "energy_contract",
             entry.runtime_data.voltalis_home_assistant_module.device_energy_daily_coordinator,
         )
 

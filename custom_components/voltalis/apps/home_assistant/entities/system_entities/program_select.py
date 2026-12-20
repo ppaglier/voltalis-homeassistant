@@ -20,7 +20,7 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
     def __init__(self, entry: VoltalisConfigEntry) -> None:
         """Initialize the program select entity."""
 
-        super().__init__(entry, "programs", entry.runtime_data.voltalis_home_assistant_module.programs_coordinator)
+        super().__init__(entry, entry.runtime_data.voltalis_home_assistant_module.programs_coordinator)
 
     # ------------------------------------------------------------------
     # Availability handling
