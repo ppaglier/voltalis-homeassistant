@@ -12,7 +12,6 @@ STATS_BACKFILL_USERNAMES = "stats_backfill_usernames"
 
 
 VOLTALIS_API_BASE_URL = "https://api.myvoltalis.com"
-VOLTALIS_API_LOGIN_ROUTE = "/auth/login"
 
 CLIMATE_UNIT = UnitOfTemperature.CELSIUS
 CLIMATE_TEMP_STEP = 0.5

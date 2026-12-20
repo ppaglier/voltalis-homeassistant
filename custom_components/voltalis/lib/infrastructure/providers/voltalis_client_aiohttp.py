@@ -4,7 +4,6 @@ from typing import Any, TypedDict
 from aiohttp import ClientSession
 from pydantic import SecretStr
 
-from custom_components.voltalis.const import VOLTALIS_API_LOGIN_ROUTE
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
 from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientException,
@@ -20,7 +19,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
     It implements authentication and token management.
     """
 
-    LOGIN_ROUTE = VOLTALIS_API_LOGIN_ROUTE
+    LOGIN_ROUTE = "/auth/login"
 
     class Storage(TypedDict):
         """Dict that represent the storage of the client"""
