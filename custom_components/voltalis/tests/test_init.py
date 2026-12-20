@@ -1,8 +1,10 @@
 """E2E tests for the Voltalis integration initialization."""
 
+import logging
 from collections.abc import AsyncGenerator
 
 import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -48,6 +50,51 @@ async def test_platforms_loaded(fixture: HomeAssistantFixture) -> None:
     # Check for water_heater entities
     water_heater_entities = [state for state in all_states if state.entity_id.startswith("water_heater.")]
     assert len(water_heater_entities) > 0
+
+
+@pytest.mark.e2e
+async def test_setup_retries_when_voltalis_is_unreachable(fixture: HomeAssistantFixture) -> None:
+    """A connection error during setup must leave the entry in retry, not in error."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    fixture.voltalis_server.given_login_failure("cannot_connect")
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.e2e
+async def test_setup_starts_reauth_on_invalid_credentials(fixture: HomeAssistantFixture) -> None:
+    """Invalid credentials during setup must start the reauth flow."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    fixture.voltalis_server.given_login_failure("invalid_auth")
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert any(flow["context"].get("source") == SOURCE_REAUTH for flow in flows)
+
+
+@pytest.mark.e2e
+async def test_log_level_option_applies_to_api_loggers(fixture: HomeAssistantFixture) -> None:
+    """The log_level option must also drive the HTTP client and provider loggers."""
+
+    entry = fixture.get_config_entry()
+    fixture.hass.config_entries.async_update_entry(entry, options={**entry.options, "log_level": "debug"})
+    await fixture.hass.async_block_till_done()
+
+    for logger_name in (
+        "custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp",
+        "custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api",
+    ):
+        assert logging.getLogger(logger_name).getEffectiveLevel() == logging.DEBUG
 
 
 @pytest.mark.e2e

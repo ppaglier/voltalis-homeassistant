@@ -6,6 +6,7 @@ from typing import cast
 from homeassistant.components import persistent_notification
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
@@ -52,6 +53,8 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
+from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_real import DateProviderReal
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
@@ -61,7 +64,7 @@ from custom_components.voltalis.lib.voltalis_module import VoltalisModule, Volta
 
 
 class VoltalisHomeAssistantModule(VoltalisModule):
-    """Module to initialize the API using FastAPI."""
+    """Home Assistant composition root: builds the Voltalis module, coordinators and publishers."""
 
     PLATFORMS = [
         Platform.SENSOR,
@@ -95,7 +98,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             base_url=VOLTALIS_API_BASE_URL,
         )
 
-        logger = logging.getLogger("voltalis-home_assistant")
+        # Parent of every module logger (custom_components.voltalis.*), so the log_level option applies everywhere
+        logger = logging.getLogger("custom_components.voltalis")
 
         log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
         log_level_mapping = {
@@ -134,10 +138,17 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
 
-        await self._voltalis_client.login(
-            username=username,
-            password=password,
-        )
+        try:
+            await self._voltalis_client.login(
+                username=username,
+                password=password,
+            )
+        except VoltalisAuthenticationException as err:
+            # Home Assistant starts the reauth flow for us
+            raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
+        except (HttpClientException, TimeoutError) as err:
+            # Home Assistant retries the setup later
+            raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
 
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(
