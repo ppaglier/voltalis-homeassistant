@@ -58,7 +58,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - Advanced service actions for quick boost and timed manual mode
 
 ### Sensors
-- **Energy Consumption**: Monitor cumulative energy consumption (in Wh)
+- **Energy Consumption**: Today's energy (in Wh), with a one-hour delay, plus energy and cost statistics for the Energy dashboard
 - **Connection Status**: Check if devices are online and connected
 - **Current Mode**: View the active operating mode (Comfort, Eco, Frost Protection, etc.)
 - **Programming Type**: See which programming is active (Manual, Default, User, Quick)
@@ -227,7 +227,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption
+  - **Description**: Shows the device's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Always provided
 </details>
 
@@ -238,7 +238,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption during peak hours
+  - **Description**: Shows the device's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -249,7 +249,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption during off-peak hours
+  - **Description**: Shows the device's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -316,7 +316,7 @@ The integration also provides sensors related to your energy contract:
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption
+  - **Description**: Shows the contract's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Always provided
 </details>
 
@@ -327,7 +327,7 @@ The integration also provides sensors related to your energy contract:
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption during peak hours
+  - **Description**: Shows the contract's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -338,7 +338,7 @@ The integration also provides sensors related to your energy contract:
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption during off-peak hours
+  - **Description**: Shows the contract's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -467,6 +467,24 @@ The integration also provides sensors related to your energy contract:
     - Integration with voice assistants ("Turn on the bedroom heater")
   - **Update Frequency**: Every 1 minute
 </details>
+
+## Energy Dashboard
+
+The integration publishes hourly **statistics** for the Home Assistant Energy dashboard, including up to one year of history. They are statistics, not entities: look for them by name in the dashboard settings.
+
+| Statistic | Content |
+|---|---|
+| `Voltalis energy` (and `(peak)` / `(off-peak)`) | Energy of the whole home, per hour (Wh) |
+| `Voltalis energy cost` (and `(peak)` / `(off-peak)`) | Cost of that energy, per hour (€), at your contract's current prices |
+| `<device> energy` (and `(peak)` / `(off-peak)`) | Energy of each device, per hour (Wh) |
+
+To set it up, go to **Settings** → **Dashboards** → **Energy**:
+
+1. In **Electricity grid**, add a consumption source and choose `Voltalis energy`. On a Peak/Off-Peak contract, add `Voltalis energy (peak)` and `Voltalis energy (off-peak)` instead, as two sources.
+2. For the cost of each source, choose the option that uses an entity tracking the total costs, and pick the matching `Voltalis energy cost` statistic.
+3. In **Individual devices**, add the `<device> energy` statistics.
+
+Voltalis publishes each hour once it has ended, so the last hour shown is always the previous one. Hours missed while Home Assistant was stopped are added at the next update. The "Energy today (1 h delay)" sensors show the same data for the current day, with the same delay.
 
 ## Troubleshooting
 

@@ -54,7 +54,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 - Actions de service avancées pour accélération rapide et mode manuel temporisé
 
 ### Capteurs
-- **Consommation énergétique** : Surveillez la consommation énergétique cumulée (en Wh)
+- **Consommation énergétique** : Énergie du jour (en Wh), avec une heure de retard, et statistiques d'énergie et de coût pour le tableau de bord Énergie
 - **État de connexion** : Vérifiez si les appareils sont en ligne et connectés
 - **Mode actuel** : Consultez le mode de fonctionnement actif (Confort, Économie, Protection antigel, etc.)
 - **Type de programmation** : Voir la programmation active (Manuel, Par défaut, Utilisateur, Rapide)
@@ -223,7 +223,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Fréquence de mise à jour** : Chaque 1 heure
 </details>
 
@@ -234,7 +234,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -245,7 +245,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -308,7 +308,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat
+  - **Description** : Affiche la consommation énergétique journalière du contrat, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Toujours fourni
 </details>
 
@@ -319,7 +319,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures pleines
+  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -330,7 +330,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures creuses
+  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -457,6 +457,24 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
     - Intégration avec les assistants vocaux (« Allume le radiateur de la chambre »)
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
+
+## Tableau de bord Énergie
+
+L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
+
+| Statistique | Contenu |
+|---|---|
+| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de toute la maison, par heure (Wh) |
+| `Voltalis coût de l'énergie` (et `(heures pleines)` / `(heures creuses)`) | Coût de cette énergie, par heure (€), aux prix actuels de votre contrat |
+| `<appareil> énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de chaque appareil, par heure (Wh) |
+
+Pour la configurer, allez dans **Paramètres** → **Tableaux de bord** → **Énergie** :
+
+1. Dans **Réseau électrique**, ajoutez une source de consommation et choisissez `Voltalis énergie`. Avec un contrat Heures pleines/Heures creuses, ajoutez plutôt `Voltalis énergie (heures pleines)` et `Voltalis énergie (heures creuses)`, comme deux sources.
+2. Pour le coût de chaque source, choisissez l'option qui utilise une entité suivant les coûts totaux, et sélectionnez la statistique `Voltalis coût de l'énergie` correspondante.
+3. Dans **Appareils individuels**, ajoutez les statistiques `<appareil> énergie`.
+
+Voltalis publie chaque heure une fois qu'elle est terminée : la dernière heure affichée est donc toujours la précédente. Les heures manquées pendant un arrêt de Home Assistant sont ajoutées à la mise à jour suivante. Les capteurs « Énergie du jour (1 h de retard) » montrent les mêmes données pour la journée en cours, avec le même retard.
 
 ## Dépannage
 

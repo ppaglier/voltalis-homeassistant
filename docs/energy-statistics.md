@@ -9,7 +9,7 @@ Voltalis gives consumption **per hour, after the hour has ended**, and keeps mon
 - `state` holds the energy of the hour;
 - `sum` holds the running total.
 
-The `*_energy_daily*` sensors still exist for dashboards. They have `state_class = None`, so the Energy dashboard does not use them.
+The `*_energy_daily*` sensors still exist for dashboards. They have `state_class = None`, so the Energy dashboard does not use them. They show today's completed hours only, so they lag by about one hour: their names say so ("Energy today (1 h delay)").
 
 ## Published series
 
@@ -22,15 +22,15 @@ For each tariff of the contract: the base tariff alone, or base, `peak` and `off
 | Per device | `voltalis:{site_id}_{device_id}_device_energy_daily[_peak\|_off_peak]` | Wh |
 
 - Cost is hourly energy × kWh price ÷ 1000. On a peak/off-peak contract, the total cost is peak cost + off-peak cost.
-- The name shown is "<device name> <translated label>". Renaming a device in Home Assistant therefore renames its statistics at the next publication.
+- The name shown is "<device name> <translated label>". Renaming a device in Home Assistant therefore renames its statistics at the next publication. Energy series use the `statistic_energy*` labels, not the entity names, which mention the delay.
 - **Statistic IDs are a public contract.** Changing them cuts users off from their history.
 
 ## How it publishes
 
 The publisher follows Home Assistant's `suez_water` integration. Each update:
 
-1. reads the last row stored for the whole-home series (`get_last_statistics`);
-2. fetches from the API every **complete day** from that row's day to yesterday. With no row yet, it starts `HISTORY_DAYS` (365) days ago;
+1. reads the last row stored for every expected series (`get_last_statistics`);
+2. fetches from the API every **complete day** from the oldest of those rows' days to yesterday. If a series has no row yet (first setup, new device, new tariff), it starts `HISTORY_DAYS` (365) days ago;
 3. adds **today's completed hours** from the daily-energy coordinator, with no extra API call;
 4. for each series, keeps only the hours **after** that series' last row and continues its `sum`.
 
@@ -43,7 +43,7 @@ Consequences:
 
 ## When it publishes
 
-- **At setup**, in a background task, so the setup never waits for it. With no statistic stored yet, this first update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, or statistics deleted by the user, starts a new import.
+- **At setup**, in a background task, so the setup never waits for it. When a series has no statistic yet, the update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, a new device, or statistics deleted by the user, start a new import. A series that still has no row after an import (no data at Voltalis) does not start another one until the next restart.
 - **Every hour**, after the daily-energy coordinator refreshes at HH:05. If an update is still running (for example the history import), the refresh is skipped: the next update appends what it missed.
 - A failed update is logged and does not stop the next ones. Unload cancels a running update.
 
@@ -52,4 +52,5 @@ Nothing is published when the Recorder is not loaded or when there is no energy 
 ## Points of attention
 
 - Costs use the contract's **current** prices, for history too.
-- A device added later only gets statistics from the day its first update fetches.
+- A new series gets the year of history, but existing series only take hours after their last row. A device's history therefore does not reach the whole-home series retroactively.
+- A series that already has rows never gets older hours: history missing before its first row stays missing, unless its statistics are deleted.
