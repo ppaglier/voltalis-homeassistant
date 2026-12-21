@@ -39,18 +39,18 @@ library and Home Assistant specific coordinators and entities.
 
 ## Development Workflow
 
-### Commands (Poetry + Taskipy)
+### Commands (uv + Taskipy)
 
 ```bash
 # Setup
-poetry install                    # Install dependencies
-poetry run task lint              # Lint checks
-poetry run task format            # Format checks
-poetry run task typecheck         # Type checks
-poetry run task test:unit         # Unit tests
-poetry run task test:integration  # Integration tests
-poetry run task test:e2e          # End-to-end tests
-poetry run task test:cov:check    # Test coverage
+uv sync                       # Install dependencies
+uv run task lint              # Lint checks
+uv run task format            # Format checks
+uv run task typecheck         # Type checks
+uv run task test:unit         # Unit tests
+uv run task test:integration  # Integration tests
+uv run task test:e2e          # End-to-end tests
+uv run task test:cov          # Test coverage
 
 # Docker Compose
 docker compose up        # Start Home Assistant

@@ -44,15 +44,15 @@ value: they convert it with `apps/home_assistant/converters.py`.
 ```bash
 git clone https://github.com/ppaglier/voltalis-homeassistant.git
 cd voltalis-homeassistant
-poetry install
+uv sync
 ```
 
 ### 2. Verify Installation
 
 ```bash
-poetry run task lint
-poetry run task typecheck
-poetry run task test:all
+uv run task lint
+uv run task typecheck
+uv run task test:all
 ```
 
 ### 3. Start Home Assistant with Docker
@@ -75,8 +75,8 @@ This starts:
 
 **PyCharm**:
 - Open the project folder
-- PyCharm auto-detects the Poetry environment
-- Configure run configuration for `poetry run task ...`
+- PyCharm auto-detects the uv environment (`.venv`)
+- Configure run configuration for `uv run task ...`
 
 ## Running and Debugging
 
@@ -84,25 +84,25 @@ This starts:
 
 ```bash
 # All tests with coverage
-poetry run task test:cov:check
+uv run task test:cov
 
 # Specific test category
-poetry run task test:unit
-poetry run task test:integration
-poetry run task test:e2e
+uv run task test:unit
+uv run task test:integration
+uv run task test:e2e
 
 # Single test
-pytest custom_components/voltalis/lib/application/devices_management/tests/handlers/devices/test_get_devices_handler.py -v
+uv run pytest custom_components/voltalis/lib/application/devices_management/tests/handlers/devices/test_get_devices_handler.py -v
 
 # With debug output
-pytest custom_components/voltalis/tests/test_climate.py -v -s
+uv run pytest custom_components/voltalis/tests/test_climate.py -v -s
 ```
 
 ### Type Checking
 
 ```bash
 # Check all types
-poetry run task typecheck
+uv run task typecheck
 
 # Check specific file
 mypy custom_components/voltalis/lib/domain/devices_management/devices/device.py
@@ -112,10 +112,10 @@ mypy custom_components/voltalis/lib/domain/devices_management/devices/device.py
 
 ```bash
 # Check all issues
-poetry run task lint
+uv run task lint
 
 # Fix issues automatically
-poetry run task lint:fix
+uv run task lint:fix
 
 # Check specific file
 ruff check custom_components/voltalis/climate.py --fix
@@ -125,10 +125,10 @@ ruff check custom_components/voltalis/climate.py --fix
 
 ```bash
 # Check formatting
-poetry run task format
+uv run task format
 
 # Fix formatting
-poetry run task format:fix
+uv run task format:fix
 ```
 
 ### Docker Compose
@@ -236,12 +236,16 @@ def test_get_devices(fixture: DeviceManagementFixture) -> None:
 
 ## Troubleshooting
 
-### Poetry Lock Issues
+### Lock Issues
 
 ```bash
-# Remove lock and reinstall
-rm poetry.lock
-poetry install
+# Resolve again after editing the dependencies in pyproject.toml
+uv lock
+uv sync
+
+# Rebuild a broken environment
+rm -rf .venv
+uv sync
 ```
 
 ### Type Check Fails but Tests Pass
@@ -298,7 +302,7 @@ pytest --cache-clear
 
 ## Before Opening a PR
 
-- [ ] `poetry run task lint`, `format`, `typecheck`, `test:miss`, `test:all` and `test:cov:report` (>= 95 %) pass
+- [ ] `uv run task lint`, `format`, `typecheck`, `test:miss`, `test:all` and `test:cov:report` (>= 95 %) pass
 - [ ] Every new test has one marker: `unit`, `integration` or `e2e`
 - [ ] No unique ID or statistic ID changed, or `CUSTOM_SUFFIX_MAPPING` covers the rename
 - [ ] User-visible change documented in **both** `README.md` and `README.fr.md`
