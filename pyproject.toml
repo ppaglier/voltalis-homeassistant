@@ -26,11 +26,31 @@ test = [
     # The bluetooth extra pins habluetooth & co to the versions Home Assistant uses: the plugin patches them in every test.
     "pytest-homeassistant[bluetooth]>=2026.12.3,<2027",
 ]
+# Packages Home Assistant would otherwise install at runtime, preinstalled in the dev Docker image.
+docker = [
+    # The frontend's service list imports the base components (ai_task, assist_satellite, ...):
+    # requirements of conversation, tts, ffmpeg and camera, pinned as in their manifests
+    # (bump them with homeassistant, or Home Assistant reinstalls them at startup).
+    "gazetteer-matcher==1.1.0",
+    "ha-ffmpeg==3.2.2",
+    "hassil==3.13.1",
+    "home-assistant-intents==2026.12.1",
+    "mutagen==1.48.1",
+    "pyspeex-noise==1.0.2",
+    "pyturbojpeg==1.8.3",
+    # Faster compression for the HTTP server
+    "isal>=1.7.2,<2",
+    "zlib-ng>=1.0.0,<2",
+    # Voice activity detection, built from source (see no-binary-package)
+    "pymicro-vad>=2.1.0,<3",
+]
 
 [tool.uv]
 # The integration is not a Python package to build or publish: only its environment is managed
 package = false
 default-groups = ["dev", "test"]
+# The dev image builds it from source rather than using the prebuilt wheel
+no-binary-package = ["pymicro-vad"]
 
 
 [tool.taskipy.tasks]

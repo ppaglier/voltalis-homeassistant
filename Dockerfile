@@ -45,12 +45,10 @@ RUN uv lock --check
 ## ------------------------------- Dev Builder Stage ------------------------------ ##
 FROM builder-base AS builder-dev
 
-# Install all dependencies, then packages Home Assistant would otherwise install at runtime:
-# zlib_ng & isal speed up compression, and pymicro-vad is built from source.
+# Install all dependencies, plus the docker group: packages Home Assistant would otherwise
+# install at runtime (see pyproject.toml).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project \
-    && uv pip install zlib_ng isal \
-    && uv pip install --reinstall --no-binary pymicro-vad pymicro-vad
+    uv sync --frozen --no-install-project --group docker
 
 
 ## ------------------------------- Dev Stage ------------------------------ ##
