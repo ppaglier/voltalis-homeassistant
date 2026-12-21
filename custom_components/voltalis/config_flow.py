@@ -33,7 +33,7 @@ from custom_components.voltalis.const import (
 )
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
-    VoltalisException,
+    VoltalisSiteNotFoundException,
 )
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_site import VoltalisSiteDto
@@ -126,7 +126,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             raise self.AuthError("invalid_auth") from err
         except (HttpClientException, RuntimeError, TimeoutError, asyncio.TimeoutError) as err:
             raise self.ConnectionError("cannot_connect") from err
-        except VoltalisException as err:
+        except VoltalisSiteNotFoundException as err:
             raise self.ConfigFlowError("no_sites") from err
         except Exception as err:
             raise self.ConfigFlowError("unknown") from err

@@ -76,7 +76,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 
 `VoltalisHomeAssistantModule.async_setup_entry` runs these steps in order:
 
-1. log in on the entry's site (`entry.data["site_id"]`, or the account default site for older entries). A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow);
+1. log in on the entry's site (`entry.data["site_id"]`, or the account default site for older entries). A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow). A stored site that is no longer on the account raises `ConfigEntryError` (retrying cannot help); an invalid `/api/account/me` answer raises `ConfigEntryNotReady`;
 2. store the module and the `site_id` in `entry.runtime_data`. An entry created before multi-site support has no `site_id`: the default site is stored in `entry.data` and its unique ID becomes `{username}_{site_id}`, like the entries added since (kept as is if another entry already uses it). Its title becomes `{username} ({site_id})` if it was still the default one (the username);
 3. create the coordinators and run their first refresh in parallel;
 4. migrate legacy unique IDs;

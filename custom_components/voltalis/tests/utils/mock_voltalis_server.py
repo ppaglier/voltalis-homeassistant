@@ -131,6 +131,17 @@ class MockVoltalisServer:
 
         self.__voltalis_api.reset_request_handlers()
 
+    def given_account_payload(self, data: dict) -> None:
+        """Replace the answer of /api/account/me, for example with an invalid payload. Call after given_login_ok."""
+
+        self.__voltalis_api.set_request_handler(
+            url="/api/account/me",
+            method="GET",
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data=data),
+            ),
+        )
+
     def given_login_ok(self, *, other_site_ids: list[str] | None = None) -> None:
         """Configure a successful login. The account default site is "1", other sites can be added."""
 

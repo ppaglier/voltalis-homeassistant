@@ -3,7 +3,7 @@
 from collections.abc import AsyncGenerator
 
 import pytest
-from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from pytest_homeassistant.common import MockConfigEntry
@@ -98,6 +98,45 @@ async def test_legacy_entry_stores_its_site_and_unique_id(fixture: HomeAssistant
     entities = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
     assert entities
     assert all(entity.unique_id.startswith(f"{SITE_ID}_") for entity in entities)
+
+
+@pytest.mark.e2e
+async def test_setup_fails_when_the_site_is_no_longer_on_the_account(fixture: HomeAssistantFixture) -> None:
+    """A site removed from the account must stop the setup with an error, not retry forever."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com_2",
+        title="test@example.com (2)",
+        data={"username": "test@example.com", "password": "secret", "site_id": "2"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert entry.reason is not None and "Site 2 is no longer available" in entry.reason
+
+
+@pytest.mark.e2e
+async def test_setup_retries_when_the_account_sites_are_invalid(fixture: HomeAssistantFixture) -> None:
+    """An invalid /api/account/me answer must leave the entry in retry, not crash the setup."""
+
+    fixture.voltalis_server.given_account_payload({"defaultSite": {"name": "no id"}})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert "site_id" not in entry.data
 
 
 @pytest.mark.e2e

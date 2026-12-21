@@ -4,7 +4,7 @@ from typing import cast
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
@@ -52,7 +52,11 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+    VoltalisValidationException,
+)
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_real import DateProviderReal
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
@@ -144,12 +148,22 @@ class VoltalisHomeAssistantModule(VoltalisModule):
                 password=password,
                 site_id=site_id,
             )
+            if site_id is not None:
+                await self._voltalis_client.check_site(site_id)
         except VoltalisAuthenticationException as err:
             # Home Assistant starts the reauth flow for us
             raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
         except (HttpClientException, TimeoutError) as err:
             # Home Assistant retries the setup later
             raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
+        except VoltalisValidationException as err:
+            # The answer may be fixed on the Voltalis side: Home Assistant retries the setup later
+            raise ConfigEntryNotReady("Unexpected answer from the Voltalis API") from err
+        except VoltalisSiteNotFoundException as err:
+            # Retrying cannot help: the user has to remove the entry (or give back access to the site)
+            raise ConfigEntryError(
+                f"{err} Remove this entry, or reconfigure it with an account that manages this site."
+            ) from err
 
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(

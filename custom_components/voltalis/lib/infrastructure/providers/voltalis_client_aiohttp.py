@@ -2,9 +2,13 @@ import logging
 from typing import Any, TypedDict
 
 from aiohttp import ClientSession
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException, VoltalisException
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+    VoltalisValidationException,
+)
 from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientException,
     HttpClientResponse,
@@ -90,25 +94,37 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         )
         data = response.data
         sites: list[VoltalisSiteDto] = []
-        default_site = data.get("defaultSite")
-        if default_site:
-            sites.append(VoltalisSiteDto.model_validate({**default_site, "default": True}))
-        for other_site in data.get("otherSites") or []:
-            site = VoltalisSiteDto.model_validate({**other_site, "default": False})
-            if all(existing.id != site.id for existing in sites):
-                sites.append(site)
+        try:
+            default_site = data.get("defaultSite")
+            if default_site:
+                sites.append(VoltalisSiteDto.model_validate({**default_site, "default": True}))
+            for other_site in data.get("otherSites") or []:
+                site = VoltalisSiteDto.model_validate({**other_site, "default": False})
+                if all(existing.id != site.id for existing in sites):
+                    sites.append(site)
+        except (ValidationError, AttributeError, TypeError) as err:
+            self.__logger.error("Error parsing the account sites: %s", err)
+            raise VoltalisValidationException("Invalid account sites returned by the Voltalis API") from err
         return sites
 
     async def __get_default_site_id(self) -> str:
         sites = await self.get_sites()
         if not sites:
-            raise VoltalisException("No site found for this Voltalis account")
+            raise VoltalisSiteNotFoundException("No site found for this Voltalis account")
         return sites[0].id
+
+    async def check_site(self, site_id: str) -> None:
+        """Raise VoltalisSiteNotFoundException if the logged account no longer has this site."""
+
+        sites = await self.get_sites()
+        if all(site.id != site_id for site in sites):
+            raise VoltalisSiteNotFoundException(f"Site {site_id} is no longer available on this Voltalis account")
 
     async def login(self, *, username: str, password: SecretStr, site_id: str | None = None) -> None:
         """
         Execute Voltalis login.
         If site_id is not provided, the default site of the account is used.
+        The given site_id is not checked against the account sites: see check_site.
         """
 
         self.__logger.info("Voltalis login in progress...")

@@ -6,7 +6,11 @@ import pytest_asyncio
 from aiohttp import ClientSession
 from pydantic import SecretStr
 
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+    VoltalisValidationException,
+)
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException, HttpClientResponse
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import (
     VoltalisClientAiohttp,
@@ -64,6 +68,42 @@ async def test_get_sites_returns_default_and_other_sites(fixture: "VoltalisClien
     assert [site.id for site in sites] == ["42", "43", "44"]
     assert [site.default for site in sites] == [True, False, False]
     assert sites[1].label == "1 rue de test, Paris (#43)"
+
+
+@pytest.mark.integration
+async def test_get_sites_invalid_payload_raises_validation_error(fixture: "VoltalisClientFixture") -> None:
+    """Test that an invalid site in /api/account/me raises a VoltalisValidationException."""
+
+    # Arrange
+    fixture.given_login_ok(default_site_id="42")
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.server.set_request_handler(
+        url="/api/account/me",
+        method="GET",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(
+                status_code=200, data={"defaultSite": {"id": "42"}, "otherSites": [{"name": "no id"}]}
+            ),
+        ),
+    )
+
+    # Act & Assert
+    with pytest.raises(VoltalisValidationException):
+        await fixture.client.get_sites()
+
+
+@pytest.mark.integration
+async def test_check_site(fixture: "VoltalisClientFixture") -> None:
+    """Test that check_site accepts a site of the account and rejects any other one."""
+
+    # Arrange
+    fixture.given_login_ok(default_site_id="42", other_site_ids=["43"])
+    await fixture.client.login(username="user", password=SecretStr("pass"), site_id="43")
+
+    # Act & Assert
+    await fixture.client.check_site("43")
+    with pytest.raises(VoltalisSiteNotFoundException):
+        await fixture.client.check_site("44")
 
 
 @pytest.mark.integration

@@ -12,3 +12,7 @@ class VoltalisConnectionException(VoltalisException):
 
 class VoltalisValidationException(VoltalisException):
     """Exception that will be thrown when there's some Validation error during data parsing from the API"""
+
+
+class VoltalisSiteNotFoundException(VoltalisException):
+    """Exception that will be thrown when the account has no site, or no longer has the configured site"""
