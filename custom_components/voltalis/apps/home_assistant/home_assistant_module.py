@@ -24,6 +24,7 @@ from custom_components.voltalis.apps.home_assistant.coordinators.program import 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
     VoltalisConfigEntry,
     VoltalisConfigEntryData,
+    get_default_entry_title,
 )
 from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
 from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
@@ -255,7 +256,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
     def __store_legacy_entry_site(self, *, site_id: str) -> None:
         """
         Store the site of an entry created before multi-site support, so it stays on this site even if the
-        account default site changes, and give the entry the same unique ID as the entries added since.
+        account default site changes, and give the entry the same unique ID and title as the entries added since.
         Runs before the update listener is registered, so it does not reload the entry.
         """
 
@@ -275,10 +276,14 @@ class VoltalisHomeAssistantModule(VoltalisModule):
                 site_id,
             )
 
+        # Rename the entry like the entries added since, unless the user changed its default title (the username)
+        title = get_default_entry_title(username=username, site_id=site_id) if self.entry.title == username else None
+
         self.hass.config_entries.async_update_entry(
             self.entry,
             data={**self.entry.data, CONF_SITE_ID: site_id},
             unique_id=self.entry.unique_id if unique_id_taken else new_unique_id,
+            title=title or self.entry.title,
         )
         self.logger.info("Voltalis entry linked to site %s", site_id)
 

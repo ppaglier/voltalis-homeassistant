@@ -61,7 +61,7 @@ async def test_config_flow_creates_entry(fixture: HomeAssistantFixture) -> None:
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["title"] == "test@example.com"
+    assert result["title"] == "test@example.com (1)"
     assert result["data"]["username"] == "test@example.com"
     assert result["data"]["password"] == "secret"
     assert result["data"]["site_id"] == "1"
@@ -100,7 +100,7 @@ async def test_config_flow_multi_site_shows_site_step(fixture: HomeAssistantFixt
 
     result2 = await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
     assert result2["type"] == FlowResultType.CREATE_ENTRY
-    assert result2["title"] == "test@example.com - 1 rue de test, Paris (#2)"
+    assert result2["title"] == "test@example.com (2)"
     assert result2["data"] == {"username": "test@example.com", "password": "secret", "site_id": "2"}
     assert result2["result"].unique_id == "test@example.com_2"
 
@@ -190,6 +190,38 @@ async def test_step_reconfigure_keeps_site(fixture: HomeAssistantFixture) -> Non
     updated_entry = fixture.hass.config_entries.async_get_entry(entry_id)
     assert updated_entry is not None
     assert updated_entry.data == {"username": "test@example.com", "password": "newsecret", "site_id": "2"}
+    assert updated_entry.title == "test@example.com (2)"
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("current_title", "expected_title"),
+    [
+        ("test@example.com (2)", "new@example.com (2)"),
+        ("My second home", "My second home"),
+    ],
+)
+async def test_step_reconfigure_title_follows_new_username(
+    fixture: HomeAssistantFixture, current_title: str, expected_title: str
+) -> None:
+    """Test that the default title follows a new username, and that a title set by the user is kept."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    result = await _start_user_flow(fixture)
+    result = dict(
+        await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input={"site_id": "2"})
+    )
+    entry = result["result"]
+    fixture.hass.config_entries.async_update_entry(entry, title=current_title)
+
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    result2 = await fixture.hass.config_entries.flow.async_configure(
+        init_result["flow_id"], user_input={**CREDENTIALS, "username": "new@example.com"}
+    )
+    assert result2["reason"] == "reconfigure_successful"
+    assert entry.title == expected_title
 
 
 @pytest.mark.e2e

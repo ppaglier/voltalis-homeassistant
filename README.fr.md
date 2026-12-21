@@ -128,13 +128,13 @@ Avant d'installer cette intégration, vous avez besoin de :
 <details>
   <summary>Cliquez pour voir comment ajouter plusieurs sites d'un même compte</summary>
 
-  Un compte Voltalis peut gérer plusieurs sites. Chaque site est ajouté comme une entrée distincte de l'intégration :
+  Un compte Voltalis peut gérer plusieurs sites. Chaque site est ajouté comme une entrée distincte de l'intégration, nommée `email (id du site)` :
 
   1. Ajoutez l'intégration une première fois et choisissez un site
   2. Ajoutez à nouveau l'intégration avec le même compte : seuls les sites pas encore configurés sont proposés
   3. Recommencez pour chaque site
 
-  Les entrées créées avant la prise en charge de plusieurs sites sont liées au site par défaut du compte à leur premier démarrage, puis restent sur ce site.
+  Les entrées créées avant la prise en charge de plusieurs sites sont liées au site par défaut du compte à leur premier démarrage, puis restent sur ce site. Elles sont aussi renommées `email (id du site)`, sauf si vous avez changé leur nom.
 </details>
 
 ### Reconfiguration

@@ -132,13 +132,13 @@ Before installing this integration, you need:
 <details>
   <summary>Click to see how to add several sites of the same account</summary>
 
-  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration:
+  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration, named `email (site id)`:
 
   1. Add the integration a first time and choose a site
   2. Add the integration again with the same account: only the sites not configured yet are offered
   3. Repeat for each site
 
-  Entries created before multi-site support are linked to the default site of the account at their first start, and stay on that site afterwards.
+  Entries created before multi-site support are linked to the default site of the account at their first start, and stay on that site afterwards. They are renamed `email (site id)` too, unless you changed their name.
 </details>
 
 ### Reconfiguration

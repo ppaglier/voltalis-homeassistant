@@ -8,6 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pydantic import SecretStr
 
+from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import get_default_entry_title
 from custom_components.voltalis.const import (
     CONF_CLIMATE_MAX_TEMP,
     CONF_CLIMATE_MIN_TEMP,
@@ -63,7 +64,6 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Data kept between the "user" step and the "site" step
         self.__username: str | None = None
         self.__password: SecretStr | None = None
-        self.__account_sites_count = 0
         self.__available_sites: dict[str, VoltalisSiteDto] = {}
 
     def __get_username_input(self, input: dict | None) -> str | None:
@@ -183,9 +183,8 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Create the config entry for the given site."""
 
         username = cast(str, self.__username)
-        title = username if self.__account_sites_count <= 1 else f"{username} - {site.label}"
         return self.async_create_entry(
-            title=title,
+            title=get_default_entry_title(username=username, site_id=site.id),
             data={
                 "username": username,
                 "password": cast(SecretStr, self.__password).get_secret_value(),
@@ -206,7 +205,6 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not errors:
                 self.__username = username
                 self.__password = password
-                self.__account_sites_count = len(sites)
 
                 configured_site_ids = self.__get_configured_site_ids(username=cast(str, username), sites=sites)
                 self.__available_sites = {site.id: site for site in sites if site.id not in configured_site_ids}
@@ -267,7 +265,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not errors:
                 self.hass.config_entries.async_update_entry(
                     entry,
-                    title=entry.title,
+                    title=self.__get_updated_title(entry=entry, username=cast(str, username)),
                     data={
                         **entry.data,
                         "username": username,
@@ -282,6 +280,20 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=self.__get_schema(username=entry.data["username"]),
             errors=errors,
         )
+
+    def __get_updated_title(self, *, entry: config_entries.ConfigEntry, username: str) -> str:
+        """Follow the new username in the title, unless the user renamed the entry."""
+
+        old_username = entry.data["username"]
+        site_id = entry.data.get(CONF_SITE_ID)
+        if site_id is None:
+            # Entries created before multi-site support: their default title is the username,
+            # renamed with the site at their next setup
+            return username if entry.title == old_username else entry.title
+
+        if entry.title == get_default_entry_title(username=old_username, site_id=str(site_id)):
+            return get_default_entry_title(username=username, site_id=str(site_id))
+        return entry.title
 
     async def async_step_reconfigure(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:
         """Handle reconfiguration of an existing entry."""

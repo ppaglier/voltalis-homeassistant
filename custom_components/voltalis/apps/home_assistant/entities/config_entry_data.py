@@ -21,3 +21,8 @@ class VoltalisConfigEntryData:
 
 
 VoltalisConfigEntry = config_entries.ConfigEntry[VoltalisConfigEntryData]
+
+
+def get_default_entry_title(*, username: str, site_id: str) -> str:
+    """Default title of a config entry: one entry per site, so the site id tells apart the sites of an account."""
+    return f"{username} ({site_id})"
