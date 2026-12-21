@@ -58,7 +58,8 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 **Infrastructure.**
 
 - `VoltalisClientAiohttp` handles the HTTP side:
-  - login, then reads the default `site_id` from `/api/account/me`;
+  - login on the site of the config entry; with no `site_id` (entries created before multi-site support), reads the default site from `/api/account/me`;
+  - `get_sites()` lists the account sites for the config flow;
   - adds the Bearer token to every request and fills in the `{site_id}` route placeholder;
   - on a 401, logs in again and retries **once**.
 - `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
@@ -75,7 +76,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 
 `VoltalisHomeAssistantModule.async_setup_entry` runs these steps in order:
 
-1. log in. A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow);
+1. log in on the entry's site (`entry.data["site_id"]`, or the account default site for older entries). A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow);
 2. store the module and the `site_id` in `entry.runtime_data`;
 3. create the coordinators and run their first refresh in parallel;
 4. migrate legacy unique IDs;

@@ -6,7 +6,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import DOMAIN
@@ -147,6 +147,24 @@ async def test_config_flow_legacy_entry_counts_as_default_site(fixture: HomeAssi
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "site"
     assert _site_options(result) == ["2"]
+
+
+@pytest.mark.e2e
+async def test_config_flow_site_configured_by_another_account_is_not_offered(fixture: HomeAssistantFixture) -> None:
+    """Test that a site already added with another account is not offered again (its unique IDs would collide)."""
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="other@example.com_2",
+        title="other@example.com",
+        data={"username": "other@example.com", "password": "secret", "site_id": "2"},
+    ).add_to_hass(fixture.hass)
+
+    result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "site"
+    assert _site_options(result) == ["1"]
 
 
 @pytest.mark.e2e

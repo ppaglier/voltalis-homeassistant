@@ -158,16 +158,23 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return []
 
     def __get_configured_site_ids(self, *, username: str, sites: list[VoltalisSiteDto]) -> set[str]:
-        """Get the ids of the sites of this account that are already configured."""
+        """
+        Get the ids of the sites that are already configured, by this account or by another one.
+        Unique IDs and statistic IDs start with the site id, so a site can only be added once.
+        """
 
         default_site_id = next((site.id for site in sites if site.default), sites[0].id if sites else None)
 
         configured: set[str] = set()
         for entry in self._async_current_entries(include_ignore=False):
-            if entry.data.get("username") != username:
-                continue
-            # Entries created before multi-site support have no site id: they use the default site
-            site_id = entry.data.get(CONF_SITE_ID) or default_site_id
+            site_id = entry.data.get(CONF_SITE_ID)
+            if site_id is None:
+                # Entries created before multi-site support have no site id: they use the default site
+                # of their account, known once the entry is loaded
+                runtime_data = getattr(entry, "runtime_data", None)
+                site_id = getattr(runtime_data, "site_id", None)
+            if site_id is None and entry.data.get("username") == username:
+                site_id = default_site_id
             if site_id is not None:
                 configured.add(str(site_id))
         return configured
