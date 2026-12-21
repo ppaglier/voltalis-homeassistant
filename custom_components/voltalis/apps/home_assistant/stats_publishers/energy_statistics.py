@@ -57,6 +57,8 @@ class VoltalisEnergyStatisticsPublisher:
     # Days fetched before their statistics are written, so an interrupted import keeps its progress
     DAYS_PER_BATCH = 30
     NOTIFICATION_ID = "voltalis_statistics_backfill"
+    # Voltalis completes an hour about an hour after it ended (see VoltalisDeviceEnergyDailyCoordinator)
+    PUBLISH_DELAY = timedelta(hours=1)
 
     def __init__(
         self,
@@ -133,11 +135,16 @@ class VoltalisEnergyStatisticsPublisher:
     async def async_update(self) -> None:
         """Append every hour Voltalis returns after the last statistic stored by the Recorder."""
         async with self.__lock:
-            today = self.__date_provider.get_now().date()
+            now = self.__date_provider.get_now()
+            today = now.date()
             today_data = self.__energy_coordinator.data or {}
 
             # Every series resumes from its own last row; a series with no row yet needs the history
             statistic_ids = self.__get_statistic_ids(today_data)
+            if not statistic_ids:
+                # No contract: nothing to publish, and an import would fetch the history for nothing
+                self.__logger.debug("No Voltalis energy contract: energy statistics are not updated")
+                return
             last_statistics = [await self.__get_last_statistic(statistic_id) for statistic_id in statistic_ids]
             missing_ids = {
                 statistic_id
@@ -153,14 +160,17 @@ class VoltalisEnergyStatisticsPublisher:
             if is_history_import:
                 await self.__async_show_import_notification()
             try:
-                await self.__async_publish_past_days(first_day, today)
+                # Same delay as the energy coordinator: an hour is published once it ended more than an hour ago
+                await self.__async_publish_past_days(first_day, today, cutoff=now - self.PUBLISH_DELAY)
                 # Today's completed hours come from the energy coordinator: no extra API call
                 await self.__async_publish(today_data)
             finally:
                 if is_history_import:
-                    # A series Voltalis has no data for must not start a new import at every update
-                    self.__imported_statistic_ids.update(missing_ids)
                     persistent_notification.async_dismiss(self.__hass, self.NOTIFICATION_ID)
+
+            # Only after a successful import: a failed one must run again at the next update.
+            # A series Voltalis has no data for must not start a new import at every update.
+            self.__imported_statistic_ids.update(missing_ids)
 
     def __get_statistic_ids(self, today_data: dict[int, DeviceEnergy]) -> list[str]:
         """IDs of every series the contracts and today's devices should have."""
@@ -183,13 +193,19 @@ class VoltalisEnergyStatisticsPublisher:
             return ("", f"_{PEAK}", f"_{OFF_PEAK}")
         return ("",)
 
-    async def __async_publish_past_days(self, first_day: date, today: date) -> None:
-        """Fetch complete days from first_day to yesterday and publish them in batches."""
+    async def __async_publish_past_days(self, first_day: date, today: date, *, cutoff: datetime) -> None:
+        """Fetch days from first_day to yesterday and publish them in batches.
+
+        On the day of the cutoff, only the hours that ended before it are kept: shortly after midnight,
+        yesterday's last hour is not complete yet.
+        """
         batch: dict[int, list[EnergyRecord]] = defaultdict(list)
         batch_days = 0
         day = first_day
         while day < today:
-            for device_id, device_energy in (await self.__daily_energy_handler.handle(target_date=day)).items():
+            target_time = cutoff.time() if day == cutoff.date() else None
+            devices_energy = await self.__daily_energy_handler.handle(target_date=day, target_time=target_time)
+            for device_id, device_energy in devices_energy.items():
                 batch[device_id].extend(device_energy.daily_energy_records)
             batch_days += 1
             day += timedelta(days=1)

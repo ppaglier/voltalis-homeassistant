@@ -30,7 +30,7 @@ For each tariff of the contract: the base tariff alone, or base, `peak` and `off
 The publisher follows Home Assistant's `suez_water` integration. Each update:
 
 1. reads the last row stored for every expected series (`get_last_statistics`);
-2. fetches from the API every **complete day** from the oldest of those rows' days to yesterday. If a series has no row yet (first setup, new device, new tariff), it starts `HISTORY_DAYS` (365) days ago;
+2. fetches from the API every day from the oldest of those rows' days to yesterday. If a series has no row yet (first setup, new device, new tariff), it starts `HISTORY_DAYS` (365) days ago. Like the coordinator, it keeps only the hours that ended more than `PUBLISH_DELAY` (1 hour) ago: at 00:05, yesterday's 23:00 waits for the next update;
 3. adds **today's completed hours** from the daily-energy coordinator, with no extra API call;
 4. for each series, keeps only the hours **after** that series' last row and continues its `sum`.
 
@@ -43,7 +43,7 @@ Consequences:
 
 ## When it publishes
 
-- **At setup**, in a background task, so the setup never waits for it. When a series has no statistic yet, the update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, a new device, or statistics deleted by the user, start a new import. A series that still has no row after an import (no data at Voltalis) does not start another one until the next restart.
+- **At setup**, in a background task, so the setup never waits for it. When a series has no statistic yet, the update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, a new device, or statistics deleted by the user, start a new import. A series that still has no row after an import (no data at Voltalis) does not start another one until the next restart. An import that fails runs again at the next update.
 - **Every hour**, after the daily-energy coordinator refreshes at HH:05. If an update is still running (for example the history import), the refresh is skipped: the next update appends what it missed.
 - A failed update is logged and does not stop the next ones. Unload cancels a running update.
 

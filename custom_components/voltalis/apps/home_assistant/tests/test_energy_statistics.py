@@ -57,6 +57,7 @@ class PublisherFixture:
         self.date_provider.now = datetime.combine(TODAY, datetime.min.time()).replace(hour=12)
         self.energy_coordinator = FakeCoordinator({})
         contract: EnergyContract = EnergyContractBuilder().with_type(contract_type).build()
+        self.contract_coordinator = FakeCoordinator({contract.id: contract})
         self.publisher = VoltalisEnergyStatisticsPublisher(
             hass=hass,
             entry_id="entry",
@@ -65,7 +66,7 @@ class PublisherFixture:
             date_provider=self.date_provider,
             energy_coordinator=cast(BaseVoltalisCoordinator[dict[int, DeviceEnergy]], self.energy_coordinator),
             energy_contract_coordinator=cast(
-                BaseVoltalisCoordinator[dict[int, EnergyContract]], FakeCoordinator({contract.id: contract})
+                BaseVoltalisCoordinator[dict[int, EnergyContract]], self.contract_coordinator
             ),
             daily_energy_handler=GetDevicesDailyEnergyHandler(voltalis_provider=self.provider),
         )
@@ -384,3 +385,81 @@ async def test_statistic_names_use_the_statistic_labels(fixture: PublisherFixtur
     # Not the entity name, which mentions the one-hour delay
     assert metadata[SYSTEM_ENERGY][1]["name"] == "Voltalis energy"
     assert metadata[SYSTEM_COST][1]["name"] == "Voltalis energy cost"
+
+
+@pytest.mark.integration
+async def test_last_hour_of_yesterday_waits_for_the_publish_delay(fixture: PublisherFixture) -> None:
+    """Regression: at 00:05, yesterday's 23:00 was published 5 minutes after it ended, then never corrected."""
+    yesterday = TODAY - timedelta(days=1)
+    fixture.publisher.HISTORY_DAYS = 0
+
+    # Last update, yesterday at 23:05
+    fixture.date_provider.now = hour(yesterday, 23).replace(minute=5)
+    fixture.given_today_records({1: [record(yesterday, 21, 1.0)]})
+    await fixture.publisher.async_update()
+
+    fixture.given_api_records({1: [record(yesterday, 21, 1.0), record(yesterday, 22, 2.0), record(yesterday, 23, 3.0)]})
+
+    # 00:05: 23:00 ended 5 minutes ago
+    fixture.date_provider.now = hour(TODAY, 0).replace(minute=5)
+    fixture.given_today_records({})
+    await fixture.publisher.async_update()
+    assert [row[0] for row in await fixture.get_statistics(SYSTEM_ENERGY)] == [hour(yesterday, 21), hour(yesterday, 22)]
+
+    # 01:05: 23:00 ended more than an hour ago
+    fixture.date_provider.now = hour(TODAY, 1).replace(minute=5)
+    await fixture.publisher.async_update()
+    assert await fixture.get_statistics(SYSTEM_ENERGY) == [
+        (hour(yesterday, 21), 1.0, 1.0),
+        (hour(yesterday, 22), 2.0, 3.0),
+        (hour(yesterday, 23), 3.0, 6.0),
+    ]
+
+
+@pytest.mark.integration
+async def test_no_contract_fetches_nothing(fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: with no contract, every update imported a year of history for nothing."""
+    calls: list[date] = []
+
+    async def counting_get_devices_daily_energy(target_date: date) -> dict[int, list[EnergyRecord]]:
+        calls.append(target_date)
+        return {}
+
+    monkeypatch.setattr(fixture.provider, "get_devices_daily_energy", counting_get_devices_daily_energy)
+    fixture.contract_coordinator.data = {}
+    fixture.given_today_records({1: [record(TODAY, 8, 1.0)]})
+
+    await fixture.publisher.async_update()
+
+    assert calls == []
+
+
+@pytest.mark.integration
+async def test_a_failed_history_import_runs_again(fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: a failed import marked the new series as imported, so it never got its history."""
+    yesterday = TODAY - timedelta(days=1)
+    fixture.publisher.HISTORY_DAYS = 2
+    fixture.given_api_records({1: [record(yesterday, 8, 10.0)]})
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0)]})
+    await fixture.publisher.async_update()
+
+    # Device 2 appears while Voltalis is down
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0)], 2: [record(TODAY, 9, 3.0)]})
+    working_get_devices_daily_energy = fixture.provider.get_devices_daily_energy
+
+    async def failing_get_devices_daily_energy(target_date: date) -> dict[int, list[EnergyRecord]]:
+        raise RuntimeError("Voltalis is down")
+
+    monkeypatch.setattr(fixture.provider, "get_devices_daily_energy", failing_get_devices_daily_energy)
+    with pytest.raises(RuntimeError):
+        await fixture.publisher.async_update()
+
+    # Voltalis is back
+    monkeypatch.setattr(fixture.provider, "get_devices_daily_energy", working_get_devices_daily_energy)
+    fixture.given_api_records({1: [record(yesterday, 8, 10.0)], 2: [record(yesterday, 9, 7.0)]})
+    await fixture.publisher.async_update()
+
+    assert await fixture.get_statistics("voltalis:site_2_device_energy_daily") == [
+        (hour(yesterday, 9), 7.0, 7.0),
+        (hour(TODAY, 9), 3.0, 10.0),
+    ]
