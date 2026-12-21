@@ -174,6 +174,28 @@ async def test_first_update_shows_a_notification_while_importing(
 
 
 @pytest.mark.integration
+async def test_the_import_notification_is_translated(
+    fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created: list[tuple[str, str | None]] = []
+    module = "custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics.persistent_notification"
+    monkeypatch.setattr(
+        f"{module}.async_create", lambda hass, message, title=None, **kwargs: created.append((message, title))
+    )
+    fixture.hass.config.language = "fr"
+    fixture.publisher.HISTORY_DAYS = 1
+    fixture.given_today_records({1: [record(TODAY, 8, 20.0)]})
+
+    await fixture.publisher.async_update()
+    await fixture.hass.async_block_till_done()
+
+    assert len(created) == 1
+    message, title = created[0]
+    assert title == "Synchronisation des statistiques Voltalis"
+    assert message.startswith("Voltalis récupère les statistiques historiques en arrière-plan")
+
+
+@pytest.mark.integration
 async def test_next_update_appends_new_hours_and_ignores_corrections(fixture: PublisherFixture) -> None:
     fixture.publisher.HISTORY_DAYS = 0
     fixture.given_today_records({1: [record(TODAY, 8, 20.0)]})

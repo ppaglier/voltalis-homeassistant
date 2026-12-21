@@ -373,18 +373,19 @@ class VoltalisEnergyStatisticsPublisher:
         return f"{device_name} {label}".capitalize()
 
     async def __async_show_import_notification(self) -> None:
+        # Home Assistant has no translation category for notifications: their texts are in "exceptions"
         translations = await async_get_translations(
-            self.__hass, self.__hass.config.language, "notification", integrations=[DOMAIN]
+            self.__hass, self.__hass.config.language, "exceptions", integrations=[DOMAIN]
         )
         persistent_notification.async_create(
             self.__hass,
             translations.get(
-                f"component.{DOMAIN}.notification.statistics_backfill.message",
+                f"component.{DOMAIN}.exceptions.statistics_backfill.message",
                 "Voltalis is retrieving historical statistics in the background, for up to one year. "
                 "This notification will be removed when synchronization is complete.",
             ),
             title=translations.get(
-                f"component.{DOMAIN}.notification.statistics_backfill.title",
+                f"component.{DOMAIN}.exceptions.statistics_backfill_title.message",
                 "Voltalis statistics synchronization",
             ),
             notification_id=self.NOTIFICATION_ID,

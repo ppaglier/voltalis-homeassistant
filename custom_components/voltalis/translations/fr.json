@@ -199,9 +199,11 @@
       }
     }
   },
-  "notification": {
+  "exceptions": {
+    "statistics_backfill_title": {
+      "message": "Synchronisation des statistiques Voltalis"
+    },
     "statistics_backfill": {
-      "title": "Synchronisation des statistiques Voltalis",
       "message": "Voltalis récupère les statistiques historiques en arrière-plan, sur une période pouvant aller jusqu'à un an. Cette notification sera supprimée à la fin de la synchronisation."
     }
   },
