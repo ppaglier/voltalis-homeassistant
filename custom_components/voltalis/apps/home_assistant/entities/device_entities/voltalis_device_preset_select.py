@@ -3,6 +3,10 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from propcache.api import cached_property
 
+from custom_components.voltalis.apps.home_assistant.converters import (
+    PRESET_FROM_HA,
+    PRESET_TO_HA,
+)
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
 )
@@ -25,7 +29,6 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
     """Select entity for Voltalis heating device mode."""
 
     _attr_translation_key = "device_preset"
-    _unique_id_suffix = "device_preset"
 
     def __init__(self, entry: VoltalisConfigEntry, device: DeviceDto) -> None:
         """Initialize the program select entity."""
@@ -36,7 +39,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         )
 
         self.__has_on_mode = result.has_on_mode
-        self._attr_options = [preset.value for preset in result.presets]
+        self._attr_options = [PRESET_TO_HA[preset] for preset in result.presets]
 
     @property
     def _current_device(self) -> DeviceDto:
@@ -47,7 +50,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
     @cached_property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
-        current = self.current_option
+        current = PRESET_FROM_HA.get(self.current_option) if self.current_option is not None else None
         if current is not None:
             if current == DeviceCurrentPresetEnum.COMFORT:
                 return "mdi:home-thermometer"
@@ -81,8 +84,9 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
             )
         )
 
-        self._attr_current_option = current_preset
-        self.async_write_ha_state()
+        self._attr_current_option = PRESET_TO_HA[current_preset] if current_preset is not None else None
+        # The base class invalidates cached properties (such as the icon), then writes the state
+        super()._handle_coordinator_update()
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected program mode."""
@@ -96,7 +100,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         await self._voltalis_module.set_device_preset_handler.handle(
             SetDevicePresetCommand(
                 device=device,
-                preset=DeviceCurrentPresetEnum(option),
+                preset=PRESET_FROM_HA[option],
                 duration_hours=None,  # Indefinite until user changes it again
                 has_on_mode=self.__has_on_mode,
             )

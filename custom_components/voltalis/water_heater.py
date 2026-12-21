@@ -41,5 +41,7 @@ async def async_setup_entry(
     }
     async_add_entities(all_entities.values(), update_before_add=True)
     voltalis_home_assistant_module.logger.info(
-        f"Added {len(all_entities)} Voltalis water heater entities: {list(all_entities.keys())}"
+        "Added %s Voltalis water heater entities: %s",
+        len(all_entities),
+        list(all_entities.keys()),
     )

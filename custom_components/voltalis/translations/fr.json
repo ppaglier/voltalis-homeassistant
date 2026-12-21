@@ -79,8 +79,8 @@
   },
   "entity": {
     "sensor": {
-      "device_connected": {
-        "name": "Statut de la connexion",
+      "device_health_status": {
+        "name": "État de santé",
         "state": {
           "ok": "Connecté",
           "nok": "Déconnecté",
@@ -89,26 +89,44 @@
           "comm_error": "Erreur de communication"
         }
       },
-      "live_consumption": {
-        "name": "Consommation actuelle"
+      "system_live_power": {
+        "name": "Puissance actuelle"
       },
-      "daily_consumption": {
-        "name": "Consommation journalière"
+      "system_energy_daily": {
+        "name": "Énergie du jour (1 h de retard)"
       },
-      "daily_consumption_peak": {
-        "name": "Consommation journalière (Heures pleines)"
+      "system_energy_daily_peak": {
+        "name": "Énergie du jour heures pleines (1 h de retard)"
       },
-      "daily_consumption_offpeak": {
-        "name": "Consommation journalière (Heures creuses)"
+      "system_energy_daily_off-peak": {
+        "name": "Énergie du jour heures creuses (1 h de retard)"
       },
-      "device_daily_consumption": {
-        "name": "Consommation journalière"
+      "system_energy_cost": {
+        "name": "Coût de l'énergie"
       },
-      "device_daily_consumption_peak": {
-        "name": "Consommation journalière (Heures pleines)"
+      "system_energy_cost_peak": {
+        "name": "Coût de l'énergie (Heures pleines)"
       },
-      "device_daily_consumption_offpeak": {
-        "name": "Consommation journalière (Heures creuses)"
+      "system_energy_cost_off-peak": {
+        "name": "Coût de l'énergie (Heures creuses)"
+      },
+      "statistic_energy": {
+        "name": "Énergie"
+      },
+      "statistic_energy_peak": {
+        "name": "Énergie (Heures pleines)"
+      },
+      "statistic_energy_off-peak": {
+        "name": "Énergie (Heures creuses)"
+      },
+      "device_energy_daily": {
+        "name": "Énergie du jour (1 h de retard)"
+      },
+      "device_energy_daily_peak": {
+        "name": "Énergie du jour heures pleines (1 h de retard)"
+      },
+      "device_energy_daily_off-peak": {
+        "name": "Énergie du jour heures creuses (1 h de retard)"
       },
       "device_programming": {
         "name": "Programmation",
@@ -133,21 +151,24 @@
       "energy_contract_subscribed_power": {
         "name": "Puissance souscrite"
       },
-      "energy_contract_kwh_current_cost": {
-        "name": "Coût kWh actuel"
+      "energy_contract_kwh_current_price": {
+        "name": "Prix kWh actuel"
       },
-      "energy_contract_kwh_off_peak_cost": {
-        "name": "Coût kWh heures creuses"
+      "energy_contract_kwh_price": {
+        "name": "Prix kWh"
       },
-      "energy_contract_kwh_peak_cost": {
-        "name": "Coût kWh heures pleines"
+      "energy_contract_kwh_off-peak_price": {
+        "name": "Prix kWh heures creuses"
       },
-      "energy_contract_current_mode": {
-        "name": "Mode actuel du contrat énergétique",
+      "energy_contract_kwh_peak_price": {
+        "name": "Prix kWh heures pleines"
+      },
+      "energy_contract_current_tariff": {
+        "name": "Tarif actuel",
         "state": {
           "base": "Base",
           "peak": "Heures pleines",
-          "offpeak": "Heures creuses"
+          "off-peak": "Heures creuses"
         }
       }
     },
@@ -164,7 +185,7 @@
           "auto": "Auto"
         }
       },
-      "program_select": {
+      "system_program": {
         "name": "Programme",
         "state": {
           "internal_program-none": "Aucun programme",
@@ -188,6 +209,14 @@
           "auto": "Auto"
         }
       }
+    }
+  },
+  "exceptions": {
+    "statistics_backfill_title": {
+      "message": "Synchronisation des statistiques Voltalis"
+    },
+    "statistics_backfill": {
+      "message": "Voltalis récupère les statistiques historiques en arrière-plan, sur une période pouvant aller jusqu'à un an. Cette notification sera supprimée à la fin de la synchronisation."
     }
   },
   "services": {

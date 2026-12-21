@@ -9,6 +9,8 @@ on:
     paths:
       - ".github/workflows/tests.yml"
       - "custom_components/**"
+      - "pyproject.toml"
+      - "uv.lock"
 
 jobs:
   test:
@@ -21,30 +23,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-          cache: 'poetry'
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install dependencies
-        run: poetry install
+        run: uv sync --locked
       # Check tests without marks
       - name: Check tests without marks
-        run: poetry run task test:miss
+        run: uv run --frozen task test:miss
       # Unit tests
       - name: Run unit tests
-        run: poetry run task test:unit
+        run: uv run --frozen task test:unit
       # Integration tests
       - name: Run integration tests
-        run: poetry run task test:integration
+        run: uv run --frozen task test:integration
       # E2E tests
       - name: Run e2e tests
-        run: poetry run task test:e2e
+        run: uv run --frozen task test:e2e
       # Coverage check
       - name: Check coverage (minimum 95%)
-        run: poetry run task test:cov:report
+        run: uv run --frozen task test:cov:report
 
 
   lint:
@@ -57,15 +54,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-          cache: 'poetry'
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install dependencies
-        run: poetry install
+        run: uv sync --locked
       - name: Initialize reviewdog
         uses: reviewdog/action-setup@v1
         with:
@@ -74,20 +66,20 @@ jobs:
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          poetry run task lint \
+          uv run --frozen task lint \
             | reviewdog -name=lint -reporter=local -reporter=github-pr-review -efm='%f:%l:%c: %m' -filter-mode=added -fail-level=error
       - name: Check formatting
         if: success() || failure() # run this step even if previous step failed
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          poetry run task format \
+          uv run --frozen task format \
             | reviewdog -name=format -reporter=local -reporter=github-pr-review -efm='%f:%l:%c: %m' -filter-mode=added -fail-level=error
       - name: Check typing
         if: success() || failure() # run this step even if previous step failed
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          poetry run task typecheck \
+          uv run --frozen task typecheck \
             | reviewdog -name=typecheck -reporter=local -reporter=github-pr-review -efm='%f:%l:%c: %m' -filter-mode=added -fail-level=error
 

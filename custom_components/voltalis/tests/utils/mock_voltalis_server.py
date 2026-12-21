@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any, Callable
 
 from aiohttp import ClientSession
@@ -10,9 +10,10 @@ from custom_components.voltalis.lib.domain.devices_management.climates.manual_se
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
+from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealth
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
-from custom_components.voltalis.lib.domain.energy_contracts.live_consumption import LiveConsumption
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClient
@@ -91,8 +92,8 @@ class MockVoltalisServer:
         return {
             "devices": self.__voltalis_provider._devices,
             "devices_health": self.__voltalis_provider._devices_health,
-            "live_consumption": self.__voltalis_provider._live_consumption,
-            "devices_consumptions": self.__voltalis_provider._devices_consumptions,
+            "live_power": self.__voltalis_provider._live_power,
+            "devices_energy_records": self.__voltalis_provider._devices_energy,
             "manual_settings": self.__voltalis_provider._manual_settings,
             "energy_contracts": self.__voltalis_provider._energy_contracts,
             "programs": self.__voltalis_provider._programs,
@@ -108,8 +109,8 @@ class MockVoltalisServer:
             del self.__voltalis_provider._devices[device_id]
         if device_id in self.__voltalis_provider._devices_health:
             del self.__voltalis_provider._devices_health[device_id]
-        if device_id in self.__voltalis_provider._devices_consumptions:
-            del self.__voltalis_provider._devices_consumptions[device_id]
+        if device_id in self.__voltalis_provider._devices_energy:
+            del self.__voltalis_provider._devices_energy[device_id]
         if device_id in self.__voltalis_provider._manual_settings:
             del self.__voltalis_provider._manual_settings[device_id]
 
@@ -257,22 +258,22 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_live_consumption(self, consumption: LiveConsumption) -> None:
-        self.__voltalis_provider.set_live_consumption(consumption)
+    def given_live_power(self, consumption: LivePower) -> None:
+        self.__voltalis_provider.set_live_power(consumption)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
-            live_consumption = await self.__voltalis_provider.get_live_consumption()
-            voltalis_live_consumption = VoltalisRealtimeConsumptionDto(
+            live_power = await self.__voltalis_provider.get_live_power()
+            voltalis_live_power = VoltalisRealtimeConsumptionDto(
                 consumptions=[
                     VoltalisRealtimeConsumptionDtoConsumption(
-                        total_consumption_in_wh=live_consumption.consumption,
+                        total_consumption_in_wh=live_power.power,
                     ),
                 ]
             )
 
             return MockHttpServer.StubResponse(
                 status_code=200,
-                data=voltalis_live_consumption,
+                data=voltalis_live_power,
             )
 
         self.__voltalis_api.set_request_handler(
@@ -283,29 +284,31 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_devices_consumptions(self, devices_consumptions: dict[int, list[tuple[datetime, float]]]) -> None:
-        self.__voltalis_provider.set_devices_consumptions(devices_consumptions)
+    def given_devices_energy_records(self, devices_energy_records: dict[int, list[EnergyRecord]]) -> None:
+        self.__voltalis_provider.set_devices_energy(devices_energy_records)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
             target_date_str = date.fromisoformat(config["path_params"]["target_date_str"])
-            devices_consumptions = await self.__voltalis_provider.get_devices_daily_consumptions(target_date_str)
+            devices_energy_records = await self.__voltalis_provider.get_devices_daily_energy(target_date_str)
 
-            voltalis_devices_consumptions = VoltalisConsumptionDto(
+            voltalis_devices_energy_records = VoltalisConsumptionDto(
                 per_appliance={
                     device_id: [
                         VoltalisConsumptionDtoDevice(
-                            step_timestamp_on_site=date + timedelta(hours=1),
-                            total_consumption_in_wh=consumption,
+                            step_timestamp_on_site=record.timestamp,
+                            total_consumption_in_wh=record.total,
+                            peak_hour_consumption_in_wh=record.peak,
+                            off_peak_hour_consumption_in_wh=record.off_peak,
                         )
-                        for (date, consumption) in consumptions
+                        for record in records
                     ]
-                    for device_id, consumptions in devices_consumptions.items()
+                    for device_id, records in devices_energy_records.items()
                 }
             )
 
             return MockHttpServer.StubResponse(
                 status_code=200,
-                data=voltalis_devices_consumptions,
+                data=voltalis_devices_energy_records,
             )
 
         self.__voltalis_api.set_request_handler(

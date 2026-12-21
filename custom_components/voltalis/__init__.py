@@ -1,6 +1,7 @@
 """Initialization of the Voltalis integration in Home Assistant."""
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.typing import ConfigType
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
     VoltalisConfigEntry,
@@ -13,7 +14,7 @@ PLATFORMS = VoltalisHomeAssistantModule.PLATFORMS
 __all__ = ["CONFIG_SCHEMA"]
 
 
-async def async_setup(hass: HomeAssistant, entry: VoltalisConfigEntry) -> bool:
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the Voltalis component."""
 
     return True

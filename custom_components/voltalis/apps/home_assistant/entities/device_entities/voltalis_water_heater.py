@@ -1,8 +1,13 @@
 from typing import Any
 
-from homeassistant.components.water_heater import WaterHeaterEntity, WaterHeaterEntityFeature
+from homeassistant.components.water_heater import WaterHeaterEntity
+from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
 from propcache.api import cached_property
 
+from custom_components.voltalis.apps.home_assistant.converters import (
+    WATER_HEATER_OPERATION_FROM_HA,
+    WATER_HEATER_OPERATION_TO_HA,
+)
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
 )
@@ -32,9 +37,8 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     Note: When ON, it doesn't mean actively heating - depends on HP/HC contactors.
     """
 
-    _attr_temperature_unit = CLIMATE_UNIT
+    _attr_native_temperature_unit = CLIMATE_UNIT
     _attr_translation_key = "water_heater"
-    _unique_id_suffix = "water_heater"
 
     def __init__(self, entry: VoltalisConfigEntry, device: DeviceDto) -> None:
         """Initialize the water heater entity."""
@@ -49,7 +53,7 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
             | WaterHeaterEntityFeature.OPERATION_MODE
             | WaterHeaterEntityFeature.AWAY_MODE
         )
-        self._attr_operation_list = [operation for operation in WaterHeaterCurrentOperationEnum]
+        self._attr_operation_list = list(WATER_HEATER_OPERATION_TO_HA.values())
         self._attr_is_away_mode_on = False
         self.__before_away_mode_operation: WaterHeaterCurrentOperationEnum | None = None
 
@@ -62,7 +66,7 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     @cached_property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
-        current = self.current_operation
+        current = self.__current_operation
         if current is not None:
             if current == WaterHeaterCurrentOperationEnum.ON:
                 return "mdi:water-boiler"
@@ -76,9 +80,9 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     # Operation mode handling
     # ------------------------------------------------------------------
 
-    @cached_property
-    def current_operation(self) -> WaterHeaterCurrentOperationEnum | None:
-        """Return current operation mode: on, off, or auto."""
+    @property
+    def __current_operation(self) -> WaterHeaterCurrentOperationEnum | None:
+        """Current operation as a library value."""
         device = self._current_device
 
         return self._voltalis_module.get_water_heater_current_operation_handler.handle(
@@ -88,15 +92,25 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
             )
         )
 
+    @cached_property
+    def current_operation(self) -> str | None:
+        """Return current operation mode: on, off, or auto."""
+        operation = self.__current_operation
+        return WATER_HEATER_OPERATION_TO_HA[operation] if operation is not None else None
+
     async def async_set_operation_mode(self, operation_mode: str) -> None:
         """Set new operation mode: on, off, or auto."""
+        await self.__async_set_operation(WATER_HEATER_OPERATION_FROM_HA[operation_mode])
+
+    async def __async_set_operation(self, operation: WaterHeaterCurrentOperationEnum) -> None:
+        """Set new operation mode from a library value."""
 
         self._attr_is_away_mode_on = False
 
         await self._voltalis_module.set_water_heater_operation_handler.handle(
             SetWaterHeaterOperationCommand(
                 device=self._current_device,
-                operation_mode=WaterHeaterCurrentOperationEnum(operation_mode),
+                operation_mode=operation,
             )
         )
 
@@ -108,13 +122,13 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
 
     async def async_turn_away_mode_on(self) -> None:
         """Enable away mode by turning off the water heater."""
-        self.__before_away_mode_operation = self.current_operation
-        await self.async_set_operation_mode(WaterHeaterCurrentOperationEnum.OFF)
+        self.__before_away_mode_operation = self.__current_operation
+        await self.__async_set_operation(WaterHeaterCurrentOperationEnum.OFF)
         self._attr_is_away_mode_on = True
 
     async def async_turn_away_mode_off(self) -> None:
         """Disable away mode by returning to automatic operation."""
-        await self.async_set_operation_mode(self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO)
+        await self.__async_set_operation(self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO)
         self._attr_is_away_mode_on = False
 
     # ------------------------------------------------------------------
@@ -123,11 +137,11 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the water heater on."""
-        await self.async_set_operation_mode(WaterHeaterCurrentOperationEnum.ON)
+        await self.__async_set_operation(WaterHeaterCurrentOperationEnum.ON)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the water heater off."""
-        await self.async_set_operation_mode(WaterHeaterCurrentOperationEnum.OFF)
+        await self.__async_set_operation(WaterHeaterCurrentOperationEnum.OFF)
 
     # ------------------------------------------------------------------
     # Availability handling override

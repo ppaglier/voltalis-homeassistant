@@ -6,41 +6,45 @@ import pytest
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CURRENCY_EURO,
+    STATE_UNAVAILABLE,
     UnitOfApparentPower,
     UnitOfEnergy,
     UnitOfPower,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealthStatusEnum
-from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_mode_enum import (
-    EnergyContractCurrentModeEnum,
+from custom_components.voltalis.lib.domain.devices_management.health.device_health_builder import DeviceHealthBuilder
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
+    EnergyContractCurrentTariffEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
     "entity_id,expected_attributes",
     [
-        # Device daily consumption sensors - should exist for all devices
-        ("sensor.heater_1_daily_consumption", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.heater_1_daily_consumption_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.heater_1_daily_consumption_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.heater_2_daily_consumption", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.heater_2_daily_consumption_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.heater_2_daily_consumption_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_1_daily_consumption", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_1_daily_consumption_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_1_daily_consumption_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_2_daily_consumption", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_2_daily_consumption_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
-        ("sensor.water_heater_2_daily_consumption_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        # Device daily energy sensors - should exist for all devices
+        ("sensor.heater_1_daily_energy", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.heater_1_daily_energy_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.heater_1_daily_energy_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.heater_2_daily_energy", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.heater_2_daily_energy_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.heater_2_daily_energy_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_1_daily_energy", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_1_daily_energy_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_1_daily_energy_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_2_daily_energy", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_2_daily_energy_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
+        ("sensor.water_heater_2_daily_energy_off_peak", {"unit_of_measurement": UnitOfEnergy.WATT_HOUR}),
         # Device connection status sensors - should exist for all devices with health data
-        ("sensor.heater_1_connection_status", {"has_options": True}),
-        ("sensor.heater_2_connection_status", {"has_options": True}),
-        ("sensor.water_heater_1_connection_status", {"has_options": True}),
-        ("sensor.water_heater_2_connection_status", {"has_options": True}),
+        ("sensor.heater_1_health_status", {"has_options": True}),
+        ("sensor.heater_2_health_status", {"has_options": True}),
+        ("sensor.water_heater_1_health_status", {"has_options": True}),
+        ("sensor.water_heater_2_health_status", {"has_options": True}),
         # Device current mode sensors - should exist for devices with mode data
         ("sensor.heater_1_current_mode", {"has_options": True}),
         ("sensor.heater_2_current_mode", {"has_options": True}),
@@ -73,10 +77,10 @@ async def test_device_sensor_entity_setup(
     "entity_id,expected_state",
     [
         # Device connection status sensors have specific states based on health
-        ("sensor.heater_1_connection_status", DeviceHealthStatusEnum.OK),
-        ("sensor.heater_2_connection_status", DeviceHealthStatusEnum.NOT_OK),
-        ("sensor.water_heater_1_connection_status", DeviceHealthStatusEnum.COMM_ERROR),
-        ("sensor.water_heater_2_connection_status", DeviceHealthStatusEnum.NO_CONSUMPTION),
+        ("sensor.heater_1_health_status", DeviceHealthStatusEnum.OK),
+        ("sensor.heater_2_health_status", DeviceHealthStatusEnum.NOT_OK),
+        ("sensor.water_heater_1_health_status", DeviceHealthStatusEnum.COMM_ERROR),
+        ("sensor.water_heater_2_health_status", DeviceHealthStatusEnum.NO_CONSUMPTION),
     ],
 )
 async def test_device_sensor_states(
@@ -94,47 +98,47 @@ async def test_device_sensor_states(
 @pytest.mark.parametrize(
     "entity_id",
     [
-        "sensor.heater_1_daily_consumption",
-        "sensor.heater_2_daily_consumption",
-        "sensor.water_heater_1_daily_consumption",
-        "sensor.water_heater_2_daily_consumption",
+        "sensor.heater_1_daily_energy",
+        "sensor.heater_2_daily_energy",
+        "sensor.water_heater_1_daily_energy",
+        "sensor.water_heater_2_daily_energy",
     ],
 )
-async def test_device_daily_consumption_sensor(
+async def test_device_energy_daily_sensor(
     fixture: HomeAssistantFixture,
     entity_id: str,
 ) -> None:
-    """Test that device daily consumption sensors report values."""
+    """Test that device daily energy sensors report values."""
 
     sensor_entity = fixture.get_entity_state(entity_id)
 
-    # Check that the sensor has a numeric state (consumption value)
+    # Check that the sensor has a numeric state (energy value)
     assert sensor_entity.state not in ["unknown", "unavailable"]
     # Try to convert to float to verify it's a valid number
-    consumption_value = float(sensor_entity.state)
-    assert consumption_value >= 0, f"Consumption should be non-negative, got {consumption_value}"
+    energy_value = float(sensor_entity.state)
+    assert energy_value >= 0, f"Energy should be non-negative, got {energy_value}"
 
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
     "entity_id,expected_unit",
     [
-        ("sensor.contract_1_3_kva_peak_offpeak_live_consumption", UnitOfPower.WATT),
-        ("sensor.contract_1_3_kva_peak_offpeak_subscribed_power", UnitOfApparentPower.KILO_VOLT_AMPERE),
-        ("sensor.contract_1_3_kva_peak_offpeak_daily_consumption", UnitOfEnergy.WATT_HOUR),
-        ("sensor.contract_1_3_kva_peak_offpeak_daily_consumption_peak", UnitOfEnergy.WATT_HOUR),
-        ("sensor.contract_1_3_kva_peak_offpeak_daily_consumption_off_peak", UnitOfEnergy.WATT_HOUR),
-        ("sensor.contract_1_3_kva_peak_offpeak_kwh_current_cost", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
-        ("sensor.contract_1_3_kva_peak_offpeak_kwh_peak_cost", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
-        ("sensor.contract_1_3_kva_peak_offpeak_kwh_off_peak_cost", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
+        ("sensor.voltalis_live_power", UnitOfPower.WATT),
+        ("sensor.contract_1_3_kva_peak_off_peak_subscribed_power", UnitOfApparentPower.KILO_VOLT_AMPERE),
+        ("sensor.voltalis_daily_energy", UnitOfEnergy.WATT_HOUR),
+        ("sensor.voltalis_daily_energy_peak", UnitOfEnergy.WATT_HOUR),
+        ("sensor.voltalis_daily_energy_off_peak", UnitOfEnergy.WATT_HOUR),
+        ("sensor.contract_1_3_kva_peak_off_peak_kwh_current_price", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
+        ("sensor.contract_1_3_kva_peak_off_peak_kwh_peak_price", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
+        ("sensor.contract_1_3_kva_peak_off_peak_kwh_off_peak_price", f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"),
     ],
 )
-async def test_energy_contract_sensor_entity_setup(
+async def test_energy_and_system_sensor_entity_setup(
     fixture: HomeAssistantFixture,
     entity_id: str,
     expected_unit: str,
 ) -> None:
-    """Test that energy contract sensor entities are created with correct units."""
+    """Test that energy contract and system sensor entities have correct units."""
 
     sensor_entity = fixture.get_entity_state(entity_id)
 
@@ -144,15 +148,15 @@ async def test_energy_contract_sensor_entity_setup(
 
 
 @pytest.mark.e2e
-async def test_energy_contract_current_mode_sensor(fixture: HomeAssistantFixture) -> None:
+async def test_energy_contract_current_tariff_sensor(fixture: HomeAssistantFixture) -> None:
     """Test that energy contract current mode sensor has correct options."""
 
-    entity_id = "sensor.contract_1_3_kva_peak_offpeak_energy_contract_current_mode"
+    entity_id = "sensor.contract_1_3_kva_peak_off_peak_current_tariff"
     sensor_entity = fixture.get_entity_state(entity_id)
 
     # Verify that options are available
     assert "options" in sensor_entity.attributes
-    expected_options = [str(mode) for mode in EnergyContractCurrentModeEnum]
+    expected_options = [str(mode) for mode in EnergyContractCurrentTariffEnum]
     actual_options = sensor_entity.attributes["options"]
     assert set(expected_options) == set(actual_options)
 
@@ -161,17 +165,17 @@ async def test_energy_contract_current_mode_sensor(fixture: HomeAssistantFixture
 
 
 @pytest.mark.e2e
-async def test_energy_contract_live_consumption_sensor(fixture: HomeAssistantFixture) -> None:
-    """Test that energy contract live consumption sensor reports values."""
+async def test_system_live_power_sensor(fixture: HomeAssistantFixture) -> None:
+    """Test that the system live power sensor reports values."""
 
-    entity_id = "sensor.contract_1_3_kva_peak_offpeak_live_consumption"
+    entity_id = "sensor.voltalis_live_power"
     sensor_entity = fixture.get_entity_state(entity_id)
 
     # Check that the sensor has a numeric state
     assert sensor_entity.state not in ["unavailable"]
     # Verify it's a valid number
-    consumption_value = float(sensor_entity.state)
-    assert consumption_value >= 0, f"Live consumption should be non-negative, got {consumption_value}"
+    power_value = float(sensor_entity.state)
+    assert power_value >= 0, f"Live power should be non-negative, got {power_value}"
 
 
 @pytest.mark.e2e
@@ -184,15 +188,15 @@ async def test_energy_contract_live_consumption_sensor(fixture: HomeAssistantFix
         "water_heater_2",
     ],
 )
-async def test_device_daily_consumption_peak_offpeak_consistency(
+async def test_device_energy_daily_peak_off_peak_consistency(
     fixture: HomeAssistantFixture,
     device_slug: str,
 ) -> None:
-    """Test that device daily consumption is split between peak and off-peak sensors."""
+    """Test that device daily energy is split between peak and off-peak sensors."""
 
-    total = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_consumption").state)
-    peak = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_consumption_peak").state)
-    off_peak = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_consumption_off_peak").state)
+    total = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_energy").state)
+    peak = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_energy_peak").state)
+    off_peak = float(fixture.get_entity_state(f"sensor.{device_slug}_daily_energy_off_peak").state)
 
     assert peak >= 0
     assert off_peak >= 0
@@ -200,12 +204,12 @@ async def test_device_daily_consumption_peak_offpeak_consistency(
 
 
 @pytest.mark.e2e
-async def test_energy_contract_daily_consumption_peak_offpeak_consistency(fixture: HomeAssistantFixture) -> None:
-    """Test that contract daily consumption is split between peak and off-peak sensors."""
+async def test_system_energy_daily_peak_off_peak_consistency(fixture: HomeAssistantFixture) -> None:
+    """Test that system daily energy is split between peak and off-peak sensors."""
 
-    total = float(fixture.get_entity_state("sensor.contract_1_3_kva_peak_offpeak_daily_consumption").state)
-    peak = float(fixture.get_entity_state("sensor.contract_1_3_kva_peak_offpeak_daily_consumption_peak").state)
-    off_peak = float(fixture.get_entity_state("sensor.contract_1_3_kva_peak_offpeak_daily_consumption_off_peak").state)
+    total = float(fixture.get_entity_state("sensor.voltalis_daily_energy").state)
+    peak = float(fixture.get_entity_state("sensor.voltalis_daily_energy_peak").state)
+    off_peak = float(fixture.get_entity_state("sensor.voltalis_daily_energy_off_peak").state)
 
     assert peak >= 0
     assert off_peak >= 0
@@ -216,7 +220,7 @@ async def test_energy_contract_daily_consumption_peak_offpeak_consistency(fixtur
 async def test_sensor_coordinator_update_reflects_state(fixture: HomeAssistantFixture) -> None:
     """Test that coordinator updates reflect in sensor state."""
 
-    entity_id = "sensor.heater_1_daily_consumption"
+    entity_id = "sensor.heater_1_daily_energy"
 
     # Get initial state
     initial_state = fixture.get_entity_state(entity_id)
@@ -224,7 +228,7 @@ async def test_sensor_coordinator_update_reflects_state(fixture: HomeAssistantFi
 
     # Trigger coordinator refresh
     await fixture.async_refresh_coordinator(
-        fixture.get_home_assistant_voltalis_module().device_daily_consumption_coordinator
+        fixture.get_home_assistant_voltalis_module().device_energy_daily_coordinator
     )
 
     # Verify state is consistent after refresh
@@ -236,7 +240,7 @@ async def test_sensor_coordinator_update_reflects_state(fixture: HomeAssistantFi
 async def test_device_health_coordinator_update(fixture: HomeAssistantFixture) -> None:
     """Test that device health coordinator updates reflect in sensor state."""
 
-    entity_id = "sensor.heater_1_connection_status"
+    entity_id = "sensor.heater_1_health_status"
 
     # Get initial state
     initial_state = fixture.get_entity_state(entity_id)
@@ -254,7 +258,7 @@ async def test_device_health_coordinator_update(fixture: HomeAssistantFixture) -
 async def test_energy_contract_coordinator_update(fixture: HomeAssistantFixture) -> None:
     """Test that energy contract coordinator updates reflect in sensor state."""
 
-    entity_id = "sensor.contract_1_3_kva_peak_offpeak_subscribed_power"
+    entity_id = "sensor.contract_1_3_kva_peak_off_peak_subscribed_power"
 
     # Get initial state
     initial_state = fixture.get_entity_state(entity_id)
@@ -272,14 +276,14 @@ async def test_energy_contract_coordinator_update(fixture: HomeAssistantFixture)
 async def test_device_sensor_handles_missing_device_data(fixture: HomeAssistantFixture) -> None:
     """Test that device sensor handles missing device data gracefully."""
 
-    entity_id = "sensor.heater_1_daily_consumption"
+    entity_id = "sensor.heater_1_daily_energy"
 
     # Verify entity is available initially
     initial_state = fixture.get_entity_state(entity_id)
     assert initial_state.state != "unavailable"
 
     # Remove the device from coordinator data
-    coordinator = fixture.get_home_assistant_voltalis_module().device_daily_consumption_coordinator
+    coordinator = fixture.get_home_assistant_voltalis_module().device_energy_daily_coordinator
     device_id = 1
     if device_id in coordinator.data:
         del coordinator.data[device_id]
@@ -298,7 +302,7 @@ async def test_device_sensor_handles_missing_device_data(fixture: HomeAssistantF
 async def test_device_health_sensor_handles_missing_device_data(fixture: HomeAssistantFixture) -> None:
     """Test that device health sensor handles missing device data gracefully."""
 
-    entity_id = "sensor.heater_1_connection_status"
+    entity_id = "sensor.heater_1_health_status"
 
     # Verify entity is available initially
     initial_state = fixture.get_entity_state(entity_id)
@@ -324,7 +328,7 @@ async def test_device_health_sensor_handles_missing_device_data(fixture: HomeAss
 async def test_energy_contract_sensor_handles_missing_contract_data(fixture: HomeAssistantFixture) -> None:
     """Test that energy contract sensor handles missing contract data gracefully."""
 
-    entity_id = "sensor.contract_1_3_kva_peak_offpeak_subscribed_power"
+    entity_id = "sensor.contract_1_3_kva_peak_off_peak_subscribed_power"
 
     # Verify entity is available initially
     initial_state = fixture.get_entity_state(entity_id)
@@ -350,14 +354,14 @@ async def test_energy_contract_sensor_handles_missing_contract_data(fixture: Hom
 @pytest.mark.parametrize(
     "entity_id",
     [
-        "sensor.heater_1_daily_consumption",
-        "sensor.heater_2_daily_consumption",
-        "sensor.water_heater_1_daily_consumption",
-        "sensor.water_heater_2_daily_consumption",
-        "sensor.heater_1_connection_status",
-        "sensor.heater_2_connection_status",
-        "sensor.water_heater_1_connection_status",
-        "sensor.water_heater_2_connection_status",
+        "sensor.heater_1_daily_energy",
+        "sensor.heater_2_daily_energy",
+        "sensor.water_heater_1_daily_energy",
+        "sensor.water_heater_2_daily_energy",
+        "sensor.heater_1_health_status",
+        "sensor.heater_2_health_status",
+        "sensor.water_heater_1_health_status",
+        "sensor.water_heater_2_health_status",
     ],
 )
 async def test_sensor_entity_has_icon(fixture: HomeAssistantFixture, entity_id: str) -> None:
@@ -366,6 +370,113 @@ async def test_sensor_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     sensor_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in sensor_entity.attributes or sensor_entity.attributes.get("icon") is None
+
+
+HEALTH_ICONS = {
+    "ok": "mdi:check-network-outline",
+    "test_in_progress": "mdi:console-network-outline",
+    "no_consumption": "mdi:minus-network-outline",
+    "comm_error": "mdi:help-network-outline",
+    "nok": "mdi:close-network-outline",
+}
+CURRENT_MODE_ICONS = {
+    "comfort": "mdi:home-thermometer",
+    "eco": "mdi:leaf",
+    "away": "mdi:snowflake-alert",
+    "temperature": "mdi:thermometer",
+    "on": "mdi:flash-outline",
+    "none": "mdi:power",
+}
+PROGRAMMING_ICONS = {
+    "user": "mdi:calendar-account-outline",
+    "manual": "mdi:calendar-edit-outline",
+    "quick": "mdi:calendar-clock-outline",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("device_slug", ["heater_1", "heater_2", "water_heater_1", "water_heater_2"])
+async def test_device_sensor_icons_follow_their_state(fixture: HomeAssistantFixture, device_slug: str) -> None:
+    """Icons are cached properties: they must be recalculated when the coordinator updates the value."""
+
+    health = fixture.get_entity_state(f"sensor.{device_slug}_health_status")
+    assert health.attributes["icon"] == HEALTH_ICONS[health.state]
+
+    current_mode = fixture.get_entity_state(f"sensor.{device_slug}_current_mode")
+    if current_mode.state in CURRENT_MODE_ICONS:
+        assert current_mode.attributes["icon"] == CURRENT_MODE_ICONS[current_mode.state]
+    else:
+        assert current_mode.attributes["icon"] == "mdi:eye-off"
+
+
+@pytest.mark.e2e
+async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture) -> None:
+    """The programming sensor is a diagnostic entity, disabled by default."""
+
+    entity_id = "sensor.heater_1_programming"
+    registry = entity_registry.async_get(fixture.hass)
+    assert registry.async_get(entity_id) is not None
+    assert fixture.hass.states.get(entity_id) is None
+
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await fixture.hass.async_block_till_done()
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_coordinator)
+
+    state = fixture.get_entity_state(entity_id)
+    assert state.state == "manual"
+    assert state.attributes["icon"] == PROGRAMMING_ICONS["manual"]
+
+
+@pytest.mark.e2e
+async def test_health_status_icon_changes_with_the_status(fixture: HomeAssistantFixture) -> None:
+    """Regression: the icon stayed the one computed at startup."""
+
+    entity_id = "sensor.heater_1_health_status"
+    assert fixture.get_entity_state(entity_id).attributes["icon"] == HEALTH_ICONS["ok"]
+
+    fixture.voltalis_server.given_devices_health(
+        [DeviceHealthBuilder().with_device_id(1).with_status(DeviceHealthStatusEnum.TEST_IN_PROGRESS).build()]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_health_coordinator)
+
+    state = fixture.get_entity_state(entity_id)
+    assert state.state == "test_in_progress"
+    assert state.attributes["icon"] == HEALTH_ICONS["test_in_progress"]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "entity_id,coordinator_name",
+    [
+        ("sensor.voltalis_live_power", "live_power_coordinator"),
+        ("sensor.voltalis_daily_energy", "device_energy_daily_coordinator"),
+    ],
+)
+async def test_system_sensor_becomes_unavailable_when_the_api_fails(
+    fixture: HomeAssistantFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    entity_id: str,
+    coordinator_name: str,
+) -> None:
+    """Regression: the cached availability stayed the one computed at startup."""
+
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+
+    coordinator = getattr(fixture.get_home_assistant_voltalis_module(), coordinator_name)
+
+    async def failing_get_data() -> None:
+        raise VoltalisConnectionException("API down")
+
+    monkeypatch.setattr(coordinator, "_get_data", failing_get_data)
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    monkeypatch.undo()
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
 
 
 # We can't use the module-level because of the hass fixture scope

@@ -1,7 +1,5 @@
 from enum import StrEnum
 
-from homeassistant.components.climate.const import PRESET_AWAY, PRESET_COMFORT, PRESET_ECO
-
 
 class DeviceTypeEnum(StrEnum):
     """Enum for the type field"""
@@ -21,9 +19,9 @@ class DeviceModulatorTypeEnum(StrEnum):
 class DeviceModeEnum(StrEnum):
     """Enum for the available_modes field"""
 
-    COMFORT = PRESET_COMFORT
-    ECO = PRESET_ECO
-    AWAY = PRESET_AWAY
+    COMFORT = "comfort"
+    ECO = "eco"
+    AWAY = "away"
     TEMPERATURE = "temperature"
 
     ON = "on"
