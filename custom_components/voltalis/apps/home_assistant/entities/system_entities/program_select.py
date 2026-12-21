@@ -77,7 +77,8 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
             self._attr_current_option = enabled_programs[0].name
         else:
             self._attr_current_option = self.__none_program_option
-        self.async_write_ha_state()
+        # The base class invalidates cached properties (availability, options), then writes the state
+        super()._handle_coordinator_update()
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected program mode."""

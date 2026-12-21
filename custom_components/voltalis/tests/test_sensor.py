@@ -6,6 +6,7 @@ import pytest
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CURRENCY_EURO,
+    STATE_UNAVAILABLE,
     UnitOfApparentPower,
     UnitOfEnergy,
     UnitOfPower,
@@ -19,6 +20,7 @@ from custom_components.voltalis.lib.domain.devices_management.health.device_heal
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
     EnergyContractCurrentTariffEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 
 @pytest.mark.e2e
@@ -441,6 +443,40 @@ async def test_health_status_icon_changes_with_the_status(fixture: HomeAssistant
     state = fixture.get_entity_state(entity_id)
     assert state.state == "test_in_progress"
     assert state.attributes["icon"] == HEALTH_ICONS["test_in_progress"]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "entity_id,coordinator_name",
+    [
+        ("sensor.voltalis_live_power", "live_power_coordinator"),
+        ("sensor.voltalis_daily_energy", "device_energy_daily_coordinator"),
+    ],
+)
+async def test_system_sensor_becomes_unavailable_when_the_api_fails(
+    fixture: HomeAssistantFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    entity_id: str,
+    coordinator_name: str,
+) -> None:
+    """Regression: the cached availability stayed the one computed at startup."""
+
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+
+    coordinator = getattr(fixture.get_home_assistant_voltalis_module(), coordinator_name)
+
+    async def failing_get_data() -> None:
+        raise VoltalisConnectionException("API down")
+
+    monkeypatch.setattr(coordinator, "_get_data", failing_get_data)
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    monkeypatch.undo()
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
 
 
 # We can't use the module-level because of the hass fixture scope

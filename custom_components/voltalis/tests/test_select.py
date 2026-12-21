@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
+from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 
 PRESET_ICONS = {
     "comfort": "mdi:home-thermometer",
@@ -200,6 +201,24 @@ async def test_select_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     select_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in select_entity.attributes or select_entity.attributes.get("icon") is None
+
+
+@pytest.mark.e2e
+async def test_select_program_options_follow_the_programs(fixture: HomeAssistantFixture) -> None:
+    """Regression: the cached options stayed the programs loaded at startup."""
+
+    entity_id = "select.voltalis_program"
+    assert "Evening Program" not in fixture.get_entity_state(entity_id).attributes["options"]
+
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").build(),
+            ProgramBuilder().with_id(2).with_name("Evening Program").build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    assert "Evening Program" in fixture.get_entity_state(entity_id).attributes["options"]
 
 
 # We can't use the module-level because of the hass fixture scope

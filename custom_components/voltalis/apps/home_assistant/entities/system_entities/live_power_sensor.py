@@ -32,14 +32,10 @@ class VoltalisSystemLivePowerSensor(VoltalisSystemEntity, SensorEntity):  # pyri
         data = self._voltalis_module.live_power_coordinator.data.get(0, None)
         if data is None:
             self._voltalis_module.logger.warning("Live consumption data is None")
-            return
-
-        new_value = data.power
-        if self.native_value == new_value:
-            return
-
-        self._attr_native_value = new_value
-        self.async_write_ha_state()
+        else:
+            self._attr_native_value = data.power
+        # The base class invalidates cached properties (such as availability), then writes the state
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override
