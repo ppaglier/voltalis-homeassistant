@@ -545,7 +545,8 @@ class VoltalisProviderFixture(BaseFixture):
         provider_type: type[TestedProvidersType],
     ) -> None:
         self.provider_type = provider_type
-        self.voltalis_server = MockVoltalisServer()
+        # Only the voltalis-api provider needs the mock server: creating it opens a socket
+        self.voltalis_server: MockVoltalisServer
 
     async def async_before_all(self) -> None:
         self.provider = await self.__get_provider(provider_type=self.provider_type)
@@ -574,6 +575,7 @@ class VoltalisProviderFixture(BaseFixture):
 
         # Initialize the voltalis-api provider
         if provider_type == VoltalisProviderVoltalisApi:
+            self.voltalis_server = MockVoltalisServer()
             await self.voltalis_server.start_server()
             return VoltalisProviderVoltalisApi(http_client=self.voltalis_server.get_client())
 
