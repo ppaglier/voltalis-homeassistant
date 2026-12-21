@@ -18,25 +18,16 @@ RUN --mount=type=cache,target=/var/cache/apt \
 RUN curl -L -o /usr/bin/go2rtc https://github.com/AlexxIT/go2rtc/releases/latest/download/go2rtc_linux_arm64 \
     && chmod +x /usr/bin/go2rtc
 
-RUN pip install --upgrade pip
-
-# https://python-poetry.org/docs#ci-recommendations
-ENV POETRY_VERSION=2.1.3
-ENV POETRY_HOME=/opt/poetry
-ENV POETRY_VENV="${POETRY_HOME}/.venv"
-ENV POETRY_CACHE_DIR="${POETRY_HOME}/.cache"
-ENV POETRY_VIRTUALENVS_IN_PROJECT=false
-ENV POETRY_REQUESTS_TIMEOUT=100
-
-# Creating a virtual environment just for poetry and install it with pip
-RUN python -m venv $POETRY_VENV \
-    && $POETRY_VENV/bin/pip install -U pip setuptools \
-    # Install zlib_ng & isal for home assistant
-    && $POETRY_VENV/bin/pip install -U pip zlib_ng isal \
-    && $POETRY_VENV/bin/pip install poetry==${POETRY_VERSION}
-
-# Add Poetry to PATH
-ENV PATH="${PATH}:${POETRY_VENV}/bin"
+# uv manages the virtual environment, outside /app: compose.yaml mounts a volume on /app/.venv
+# to hide the host's .venv. Home Assistant runs from /opt/venv/bin, added to PATH.
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    VIRTUAL_ENV=/opt/venv \
+    UV_PYTHON_PREFERENCE=only-system \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 
 ## ------------------------------- Base builder Stage ------------------------------ ##
@@ -45,19 +36,21 @@ FROM python-base AS builder-base
 WORKDIR /app
 
 # Copy Dependencies
-COPY poetry.lock pyproject.toml README.md ./
+COPY uv.lock pyproject.toml README.md .python-version ./
 
-# [OPTIONAL] Validate the project is properly configured
-RUN poetry check
+# [OPTIONAL] Validate the lock file matches pyproject.toml
+RUN uv lock --check
 
 
 ## ------------------------------- Dev Builder Stage ------------------------------ ##
 FROM builder-base AS builder-dev
 
-# Install all Dependencies && force reinstall of sources
-RUN . $POETRY_VENV/bin/activate \
-    && poetry install --no-root --no-interaction \
-    && pip install --force-reinstall --no-binary pymicro-vad pymicro-vad
+# Install all dependencies, then packages Home Assistant would otherwise install at runtime:
+# zlib_ng & isal speed up compression, and pymicro-vad is built from source.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-project \
+    && uv pip install zlib_ng isal \
+    && uv pip install --reinstall --no-binary pymicro-vad pymicro-vad
 
 
 ## ------------------------------- Dev Stage ------------------------------ ##
