@@ -116,11 +116,11 @@ Entities read from their coordinator and write through a handler, then ask the c
 
 ### Migrations on upgrade
 
-Old versions used IDs without the site prefix and different suffixes (`device_daily_consumption`, `live_consumption`…). `migrations/energy_migration.py` runs at **every** setup, before the platforms are set up, so it must stay idempotent. It does three things:
+Old versions used IDs without the site prefix and different suffixes (`device_daily_consumption`, `live_consumption`…). `migrations/energy_migration.py` runs at **every** setup, before the platforms are set up, so it must stay idempotent. It does two things:
 
 - adds `{site_id}_` to device identifiers;
-- renames entity unique IDs through `CUSTOM_SUFFIX_MAPPING`, trying the longest suffix first;
-- clears the old energy statistics, which external statistics have replaced.
+- renames entity unique IDs through `CUSTOM_SUFFIX_MAPPING`, trying the longest suffix first. For a base contract, `BASE_CONTRACT_SUFFIX_MAPPING` takes precedence: its old "current price" sensor becomes the single kWh price sensor;
+- keeps the statistics of the old energy sensors. They lost their state class, so Home Assistant raises a repair issue that lets the user keep or delete them.
 
 Entity IDs and user customisations are kept.
 

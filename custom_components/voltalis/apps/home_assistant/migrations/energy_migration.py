@@ -1,9 +1,9 @@
 from typing import TYPE_CHECKING
 
 from homeassistant.helpers import device_registry, entity_registry
-from homeassistant.helpers.recorder import DATA_INSTANCE, get_instance
 
 from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 if TYPE_CHECKING:
     from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
@@ -26,14 +26,13 @@ CUSTOM_SUFFIX_MAPPING: dict[str, str] = {
     "programs_program_select": "system_program",
 }
 
-STATS_TO_DELETE = {
-    CUSTOM_SUFFIX_MAPPING["daily_consumption_offpeak"],
-    CUSTOM_SUFFIX_MAPPING["daily_consumption_peak"],
-    CUSTOM_SUFFIX_MAPPING["daily_consumption"],
-    CUSTOM_SUFFIX_MAPPING["device_daily_consumption_offpeak"],
-    CUSTOM_SUFFIX_MAPPING["device_daily_consumption_peak"],
-    CUSTOM_SUFFIX_MAPPING["device_daily_consumption"],
+# A base contract has a single kWh price: its sensor is no longer the "current price" one
+BASE_CONTRACT_SUFFIX_MAPPING: dict[str, str] = {
+    "energy_contract_kwh_current_cost": "energy_contract_kwh_price",
 }
+
+# The statistics of the old energy sensors are kept: when a sensor loses its state class, Home Assistant
+# raises a repair issue that lets the user keep or delete them.
 
 # Pre-sort by descending length of old suffixes to prevent partial substring matches
 # (e.g. matching "daily_consumption" inside "device_daily_consumption")
@@ -118,7 +117,7 @@ async def migrate(*, home_assistant_module: "VoltalisHomeAssistantModule") -> bo
 
     # 3. Entity migration
     entries = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
-    statistic_ids_to_delete: list[str] = []
+    is_base_contract = any(ec.type == EnergyContractTypeEnum.BASE for ec in energy_contracts.values())
 
     for entity_entry in entries:
         old_unique_id = entity_entry.unique_id
@@ -127,6 +126,8 @@ async def migrate(*, home_assistant_module: "VoltalisHomeAssistantModule") -> bo
         new_suffix = None
         for old_suffix, custom_new_suffix in SORTED_SUFFIX_MAPPING:
             if old_unique_id.endswith(old_suffix):
+                if is_base_contract:
+                    custom_new_suffix = BASE_CONTRACT_SUFFIX_MAPPING.get(old_suffix, custom_new_suffix)
                 base_id = old_unique_id[: -len(old_suffix)]
                 new_suffix = f"{base_id}{custom_new_suffix}"
                 break
@@ -174,13 +175,5 @@ async def migrate(*, home_assistant_module: "VoltalisHomeAssistantModule") -> bo
                 entity_id=entity_entry.entity_id,
                 new_unique_id=new_unique_id,
             )
-
-            # Delete statistics for entities whose statistic IDs are no longer used.
-            if any(new_unique_id.endswith(stat_suffix) for stat_suffix in STATS_TO_DELETE):
-                statistic_ids_to_delete.append(entity_entry.entity_id)
-
-    if statistic_ids_to_delete and DATA_INSTANCE in hass.data:
-        logger.debug("Deleting statistics for entities: %s", statistic_ids_to_delete)
-        get_instance(hass).async_clear_statistics(statistic_ids_to_delete)
 
     return True
