@@ -76,7 +76,7 @@ Before installing this integration, you need:
 
 - A valid Voltalis account (the email and password you use to connect to the Voltalis mobile app or website)
 - At least one Voltalis device installed and configured in your home
-- Home Assistant 2026.11.0 or newer
+- Home Assistant 2026.12.3 or newer
 
 ### Installation via HACS (Recommended)
 
@@ -132,7 +132,7 @@ Before installing this integration, you need:
 <details>
   <summary>Click to see how to add several sites of the same account</summary>
 
-  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration, named `email (site id)`:
+  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration, named `email (site id)`, and its site-wide entities belong to a `Voltalis (site id)` device:
 
   1. Add the integration a first time and choose a site
   2. Add the integration again with the same account: only the sites not configured yet are offered
@@ -306,14 +306,14 @@ The integration creates different entities depending on the device type and capa
   - **Update Frequency**: Every 1 minute
 </details>
 
-### Energy Contract Sensors
+### System Sensors
 
-The integration also provides sensors related to your energy contract:
+The site-wide sensors belong to the **Voltalis** device. If your Voltalis account manages several sites, this device is named `Voltalis (<site_id>)` and the entity IDs below start with `voltalis_<site_id>_` (e.g: `sensor.voltalis_1234_live_power`).
 
 <details>
   <summary>Live Power Sensor</summary>
 
-  - **Entity ID**: `sensor.<contract_name>_live_power` (e.g: `sensor.my_contract_live_power`)
+  - **Entity ID**: `sensor.voltalis_live_power`
   - **Type**: Power sensor with measurement state class
   - **Unit**: W (Watts)
   - **Device Class**: Power
@@ -327,35 +327,39 @@ The integration also provides sensors related to your energy contract:
 <details>
   <summary>Daily Energy Sensor</summary>
 
-  - **Entity ID**: `sensor.<contract_name>_daily_energy` (e.g: `sensor.my_contract_daily_energy`)
+  - **Entity ID**: `sensor.voltalis_daily_energy`
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Always provided
 </details>
 
 <details>
   <summary>Peak Daily Energy Sensor</summary>
 
-  - **Entity ID**: `sensor.<contract_name>_daily_energy_peak` (e.g: `sensor.my_contract_daily_energy_peak`)
+  - **Entity ID**: `sensor.voltalis_daily_energy_peak`
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
 <details>
   <summary>Off-Peak Daily Energy Sensor</summary>
 
-  - **Entity ID**: `sensor.<contract_name>_daily_energy_off_peak` (e.g: `sensor.my_contract_daily_energy_off_peak`)
+  - **Entity ID**: `sensor.voltalis_daily_energy_off_peak`
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the contract's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
+
+### Energy Contract Sensors
+
+The integration also provides sensors related to your energy contract:
 
 <details>
   <summary>Subscribed Power Sensor</summary>
@@ -456,7 +460,7 @@ The integration also provides sensors related to your energy contract:
 <details>
   <summary>Program Select</summary>
 
-  - **Entity ID**: `select.voltalis_program`
+  - **Entity ID**: `select.voltalis_program` (`select.voltalis_<site_id>_program` if your account manages several sites)
   - **Type**: Select
   - **Description**: Allows you to select global programs that apply to all devices (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application)
   - **Icon**: `mdi:playlist-edit`
