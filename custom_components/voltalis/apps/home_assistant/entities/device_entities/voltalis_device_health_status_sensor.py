@@ -57,7 +57,8 @@ class VoltalisDeviceHealthStatusSensor(VoltalisDeviceEntity, SensorEntity):  # p
             return
 
         self._attr_native_value = new_value
-        self.async_write_ha_state()
+        # The base class invalidates cached properties (such as the icon), then writes the state
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override

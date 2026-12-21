@@ -11,9 +11,11 @@ from homeassistant.const import (
     UnitOfPower,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealthStatusEnum
+from custom_components.voltalis.lib.domain.devices_management.health.device_health_builder import DeviceHealthBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
     EnergyContractCurrentTariffEnum,
 )
@@ -366,6 +368,79 @@ async def test_sensor_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     sensor_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in sensor_entity.attributes or sensor_entity.attributes.get("icon") is None
+
+
+HEALTH_ICONS = {
+    "ok": "mdi:check-network-outline",
+    "test_in_progress": "mdi:console-network-outline",
+    "no_consumption": "mdi:minus-network-outline",
+    "comm_error": "mdi:help-network-outline",
+    "nok": "mdi:close-network-outline",
+}
+CURRENT_MODE_ICONS = {
+    "comfort": "mdi:home-thermometer",
+    "eco": "mdi:leaf",
+    "away": "mdi:snowflake-alert",
+    "temperature": "mdi:thermometer",
+    "on": "mdi:flash-outline",
+    "none": "mdi:power",
+}
+PROGRAMMING_ICONS = {
+    "user": "mdi:calendar-account-outline",
+    "manual": "mdi:calendar-edit-outline",
+    "quick": "mdi:calendar-clock-outline",
+}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("device_slug", ["heater_1", "heater_2", "water_heater_1", "water_heater_2"])
+async def test_device_sensor_icons_follow_their_state(fixture: HomeAssistantFixture, device_slug: str) -> None:
+    """Icons are cached properties: they must be recalculated when the coordinator updates the value."""
+
+    health = fixture.get_entity_state(f"sensor.{device_slug}_health_status")
+    assert health.attributes["icon"] == HEALTH_ICONS[health.state]
+
+    current_mode = fixture.get_entity_state(f"sensor.{device_slug}_current_mode")
+    if current_mode.state in CURRENT_MODE_ICONS:
+        assert current_mode.attributes["icon"] == CURRENT_MODE_ICONS[current_mode.state]
+    else:
+        assert current_mode.attributes["icon"] == "mdi:eye-off"
+
+
+@pytest.mark.e2e
+async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture) -> None:
+    """The programming sensor is a diagnostic entity, disabled by default."""
+
+    entity_id = "sensor.heater_1_programming"
+    registry = entity_registry.async_get(fixture.hass)
+    assert registry.async_get(entity_id) is not None
+    assert fixture.hass.states.get(entity_id) is None
+
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await fixture.hass.async_block_till_done()
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_coordinator)
+
+    state = fixture.get_entity_state(entity_id)
+    assert state.state == "manual"
+    assert state.attributes["icon"] == PROGRAMMING_ICONS["manual"]
+
+
+@pytest.mark.e2e
+async def test_health_status_icon_changes_with_the_status(fixture: HomeAssistantFixture) -> None:
+    """Regression: the icon stayed the one computed at startup."""
+
+    entity_id = "sensor.heater_1_health_status"
+    assert fixture.get_entity_state(entity_id).attributes["icon"] == HEALTH_ICONS["ok"]
+
+    fixture.voltalis_server.given_devices_health(
+        [DeviceHealthBuilder().with_device_id(1).with_status(DeviceHealthStatusEnum.TEST_IN_PROGRESS).build()]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_health_coordinator)
+
+    state = fixture.get_entity_state(entity_id)
+    assert state.state == "test_in_progress"
+    assert state.attributes["icon"] == HEALTH_ICONS["test_in_progress"]
 
 
 # We can't use the module-level because of the hass fixture scope

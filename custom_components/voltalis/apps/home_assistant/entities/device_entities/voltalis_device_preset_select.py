@@ -85,7 +85,8 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         )
 
         self._attr_current_option = PRESET_TO_HA[current_preset] if current_preset is not None else None
-        self.async_write_ha_state()
+        # The base class invalidates cached properties (such as the icon), then writes the state
+        super()._handle_coordinator_update()
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected program mode."""

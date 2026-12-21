@@ -68,7 +68,8 @@ class VoltalisDeviceCurrentModeSensor(VoltalisDeviceEntity, SensorEntity):  # py
         )
         self._attr_native_value = DEVICE_MODE_TO_HA[current_mode] if current_mode is not None else None
 
-        self.async_write_ha_state()
+        # The base class invalidates cached properties (such as the icon), then writes the state
+        super()._handle_coordinator_update()
 
     def _is_available_from_data(self, data: Device) -> bool:
         return data.programming.mode is not None
