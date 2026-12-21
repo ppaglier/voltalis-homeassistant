@@ -1,11 +1,36 @@
-[tool.poetry]
+[project]
 name = "voltalis-homeassistant"
 version = "0.7.0-rc.1"
 description = "Voltalis integration in Home Assistant"
-authors = ["Pierre-Louis Pagliero"]
+authors = [{ name = "Pierre-Louis Pagliero" }]
 license = "MIT"
 readme = "README.md"
-packages = [{ include = "custom_components" }]
+requires-python = ">=3.14.3"
+dependencies = [
+    "homeassistant>=2026.12.3,<2027",
+    "pydantic>=2.13.5,<3",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0,<3",
+    "ruff>=0.17.8,<0.18",
+    "taskipy>=1.14.1,<2",
+]
+test = [
+    "dictdiffer>=0.10.0,<0.11",
+    "pytest>=9.2.0,<10",
+    "pytest-aiohttp>=1.1.1,<2",
+    "pytest-cov>=7.1.0,<8",
+    "pytest-env>=1.11.2,<2",
+    # The bluetooth extra pins habluetooth & co to the versions Home Assistant uses: the plugin patches them in every test.
+    "pytest-homeassistant[bluetooth]>=2026.12.3,<2027",
+]
+
+[tool.uv]
+# The integration is not a Python package to build or publish: only its environment is managed
+package = false
+default-groups = ["dev", "test"]
 
 
 [tool.taskipy.tasks]
@@ -27,6 +52,8 @@ packages = [{ include = "custom_components" }]
 
 
 [tool.pytest.ini_options]
+# The integration is not installed as a package: tests import custom_components from the repository root
+pythonpath = ["."]
 cache_dir = ".venv/.pytest_cache"
 # respx plugin disabled so Home Assistant installs its httpx alias first (pytest-homeassistant README).
 addopts = "--strict-markers --ignore=.venv --import-mode=importlib -p no:respx"
@@ -114,30 +141,3 @@ implicit_optional = false
 init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
-
-
-[tool.poetry.dependencies]
-python = ">=3.14.3,<4.0"
-taskipy = "^1.14.1"
-homeassistant = "^2026.12.3"
-pydantic = "^2.13.5"
-
-
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.17.8"
-mypy = "^2.5.0"
-
-
-[tool.poetry.group.test.dependencies]
-pytest = "^9.2.0"
-dictdiffer = "^0.10.0"
-pytest-env = "^1.11.2"
-pytest-cov = "^7.1.0"
-pytest-aiohttp = "^1.1.1"
-# The bluetooth extra pins habluetooth & co to the versions Home Assistant uses: the plugin patches them in every test.
-pytest-homeassistant = { version = "^2026.12.3", extras = ["bluetooth"] }
-
-
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
