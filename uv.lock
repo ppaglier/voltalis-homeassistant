@@ -3335,7 +3335,7 @@ wheels = [
 
 [[package]]
 name = "voltalis-homeassistant"
-version = "0.7.0rc1"
+version = "0.7.0rc2"
 source = { virtual = "." }
 default-groups = ["dev", "test"]
 dependencies = [
