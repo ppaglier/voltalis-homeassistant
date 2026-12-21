@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry
+from homeassistant.helpers import device_registry, entity_registry
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -98,6 +98,52 @@ async def test_legacy_entry_stores_its_site_and_unique_id(fixture: HomeAssistant
     entities = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
     assert entities
     assert all(entity.unique_id.startswith(f"{SITE_ID}_") for entity in entities)
+
+
+@pytest.mark.e2e
+async def test_upgrade_from_0_6_keeps_entity_ids_on_a_multi_site_account(fixture: HomeAssistantFixture) -> None:
+    """
+    Upgrading a 0.6.x entry of an account with several sites: the rc.1 migration renames the unique IDs, and the
+    entities keep their entity IDs, even though new entities of such an account would get voltalis_<site_id>_ IDs.
+    Only the system device name gets the site id.
+    """
+
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+    ent_reg = entity_registry.async_get(fixture.hass)
+    # Unique IDs of version 0.6.x, with the entity IDs they had
+    old_entities = {
+        f"{SITE_ID}_daily_consumption": ("sensor", "voltalis_daily_energy"),
+        f"{SITE_ID}_live_consumption": ("sensor", "voltalis_live_consumption"),
+        f"{SITE_ID}_programs_program_select": ("select", "voltalis_program"),
+    }
+    for unique_id, (platform, object_id) in old_entities.items():
+        ent_reg.async_get_or_create(platform, DOMAIN, unique_id, config_entry=entry, suggested_object_id=object_id)
+
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    for new_suffix, entity_id in (
+        ("system_energy_daily", "sensor.voltalis_daily_energy"),
+        ("system_live_power", "sensor.voltalis_live_consumption"),
+        ("system_program", "select.voltalis_program"),
+    ):
+        platform = entity_id.split(".")[0]
+        assert ent_reg.async_get_entity_id(platform, DOMAIN, f"{SITE_ID}_{new_suffix}") == entity_id
+        state = fixture.hass.states.get(entity_id)
+        assert state is not None and state.state != "unavailable", entity_id
+    assert ent_reg.async_get("sensor.voltalis_1_daily_energy") is None
+
+    system_device = device_registry.async_get(fixture.hass).async_get_device(
+        identifiers={(DOMAIN, f"{SITE_ID}_system")}
+    )
+    assert system_device is not None and system_device.name == f"Voltalis ({SITE_ID})"
 
 
 @pytest.mark.e2e
