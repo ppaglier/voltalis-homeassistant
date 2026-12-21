@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from pytest_homeassistant.common import MockConfigEntry
@@ -74,6 +75,53 @@ pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_soc
 
 
 # We can't use the module-level because of the hass fixture scope
+@pytest.mark.e2e
+async def test_legacy_entry_stores_its_site_and_unique_id(fixture: HomeAssistantFixture) -> None:
+    """An entry created before multi-site support gets the account default site and the new unique ID, once."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.data == {"username": "test@example.com", "password": "secret", "site_id": SITE_ID}
+    assert entry.unique_id == f"test@example.com_{SITE_ID}"
+    # The entities keep their unique IDs (they already started with the site ID)
+    ent_reg = entity_registry.async_get(fixture.hass)
+    entities = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    assert entities
+    assert all(entity.unique_id.startswith(f"{SITE_ID}_") for entity in entities)
+
+
+@pytest.mark.e2e
+async def test_legacy_entry_keeps_its_unique_id_when_taken(fixture: HomeAssistantFixture) -> None:
+    """If another entry already has the new unique ID, the site is stored but the unique ID is kept."""
+
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"test@example.com_{SITE_ID}",
+        data={"username": "test@example.com", "password": "secret", "site_id": SITE_ID},
+        disabled_by=ConfigEntryDisabler.USER,
+    ).add_to_hass(fixture.hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.data["site_id"] == SITE_ID
+    assert entry.unique_id == "test@example.com"
+
+
 @pytest.fixture(scope="function")
 async def fixture_all() -> AsyncGenerator[HomeAssistantFixture, None]:
     """

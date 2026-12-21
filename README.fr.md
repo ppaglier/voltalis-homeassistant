@@ -134,7 +134,7 @@ Avant d'installer cette intégration, vous avez besoin de :
   2. Ajoutez à nouveau l'intégration avec le même compte : seuls les sites pas encore configurés sont proposés
   3. Recommencez pour chaque site
 
-  Les entrées créées avant la prise en charge de plusieurs sites continuent d'utiliser le site par défaut du compte.
+  Les entrées créées avant la prise en charge de plusieurs sites sont liées au site par défaut du compte à leur premier démarrage, puis restent sur ce site.
 </details>
 
 ### Reconfiguration

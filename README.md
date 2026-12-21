@@ -138,7 +138,7 @@ Before installing this integration, you need:
   2. Add the integration again with the same account: only the sites not configured yet are offered
   3. Repeat for each site
 
-  Entries created before multi-site support keep using the default site of the account.
+  Entries created before multi-site support are linked to the default site of the account at their first start, and stay on that site afterwards.
 </details>
 
 ### Reconfiguration

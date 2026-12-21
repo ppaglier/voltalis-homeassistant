@@ -133,7 +133,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
 
-        # Entries created before multi-site support have no site id: the account default site is used
+        # Entries created before multi-site support have no site id: the account default site is used once,
+        # then stored in the entry (see __store_legacy_entry_site)
         site_id: str | None = self.entry.data.get(CONF_SITE_ID)
 
         try:
@@ -154,6 +155,9 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             voltalis_home_assistant_module=self,
             site_id=cast(str, self._voltalis_client.storage["site_id"]),
         )
+
+        if site_id is None:
+            self.__store_legacy_entry_site(site_id=self.entry.runtime_data.site_id)
 
         await self.__load_coordinators()
 
@@ -247,6 +251,36 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         if self.energy_statistics_publisher is not None:
             await self.energy_statistics_publisher.async_stop()
             self.energy_statistics_publisher = None
+
+    def __store_legacy_entry_site(self, *, site_id: str) -> None:
+        """
+        Store the site of an entry created before multi-site support, so it stays on this site even if the
+        account default site changes, and give the entry the same unique ID as the entries added since.
+        Runs before the update listener is registered, so it does not reload the entry.
+        """
+
+        username = self.entry.data["username"]
+        new_unique_id = f"{username}_{site_id}"
+
+        unique_id_taken = any(
+            other.unique_id == new_unique_id
+            for other in self.hass.config_entries.async_entries(DOMAIN, include_ignore=True)
+            if other.entry_id != self.entry.entry_id
+        )
+        if unique_id_taken:
+            # Should not happen (the config flow does not offer a site that is already configured): keep the old
+            # unique ID rather than having two entries with the same one
+            self.logger.warning(
+                "Another Voltalis entry already uses the unique ID of site %s, keeping the current unique ID",
+                site_id,
+            )
+
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_SITE_ID: site_id},
+            unique_id=self.entry.unique_id if unique_id_taken else new_unique_id,
+        )
+        self.logger.info("Voltalis entry linked to site %s", site_id)
 
     def cleanup_empty_devices(self) -> None:
         """Cleanup devices with no entities to prevent shadow devices"""
