@@ -2,6 +2,7 @@ import logging
 from typing import AsyncGenerator
 
 import pytest
+import pytest_asyncio
 from aiohttp import ClientSession
 from pydantic import SecretStr
 
@@ -279,7 +280,7 @@ class VoltalisClientFixture(BaseFixture):
 pytestmark = [pytest.mark.asyncio(loop_scope="module"), pytest.mark.enable_socket]
 
 
-@pytest.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def fixture_all() -> AsyncGenerator[VoltalisClientFixture, None]:
     """Before all tests, start the server. Then after all tests, stop the server."""
     fixture = VoltalisClientFixture()

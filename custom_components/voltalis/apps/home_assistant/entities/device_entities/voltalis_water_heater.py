@@ -37,7 +37,7 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     Note: When ON, it doesn't mean actively heating - depends on HP/HC contactors.
     """
 
-    _attr_temperature_unit = CLIMATE_UNIT
+    _attr_native_temperature_unit = CLIMATE_UNIT
     _attr_translation_key = "water_heater"
 
     def __init__(self, entry: VoltalisConfigEntry, device: DeviceDto) -> None:

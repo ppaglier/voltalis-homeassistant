@@ -62,7 +62,7 @@ from custom_components.voltalis.lib.domain.devices_management.presets.preset_enu
 class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
     """Climate entity for Voltalis heating devices."""
 
-    _attr_temperature_unit = CLIMATE_UNIT
+    _attr_native_temperature_unit = CLIMATE_UNIT
     _attr_hvac_modes = list(CLIMATE_MODE_TO_HA.values())
     _attr_target_temperature_step = CLIMATE_TEMP_STEP
     _attr_translation_key = "climate"
@@ -110,13 +110,13 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     # ------------------------------------------------------------------
 
     @cached_property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         # API doesn't provide current temperature yet
         return None
 
     @cached_property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature."""
         device = self._current_device
         if not device.programming:

@@ -28,13 +28,15 @@ packages = [{ include = "custom_components" }]
 
 [tool.pytest.ini_options]
 cache_dir = ".venv/.pytest_cache"
-addopts = "--strict-markers --ignore=.venv --import-mode=importlib"
+# respx plugin disabled so Home Assistant installs its httpx alias first (pytest-homeassistant README).
+addopts = "--strict-markers --ignore=.venv --import-mode=importlib -p no:respx"
 markers = [
     "unit: units tests",
     "integration: integration tests",
     "e2e: end to end tests",
 ]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.pytest_env]
 ENVIRONMENT = "test"
@@ -110,7 +112,7 @@ warn_required_dynamic_aliases = true
 [tool.poetry.dependencies]
 python = ">=3.14.3,<4.0"
 taskipy = "^1.14.1"
-homeassistant = "^2026.10.4"
+homeassistant = "^2026.12.3"
 pydantic = "^2.13.5"
 
 
@@ -120,12 +122,13 @@ mypy = "^2.5.0"
 
 
 [tool.poetry.group.test.dependencies]
-pytest = "9.0.3"
+pytest = "^9.2.0"
 dictdiffer = "^0.10.0"
-pytest-env = "^1.7.1"
+pytest-env = "^1.11.2"
 pytest-cov = "^7.1.0"
-pytest-aiohttp = "^1.1.0"
-pytest-homeassistant-custom-component = "^0.13.375"
+pytest-aiohttp = "^1.1.1"
+# The bluetooth extra pins habluetooth & co to the versions Home Assistant uses: the plugin patches them in every test.
+pytest-homeassistant = { version = "^2026.12.3", extras = ["bluetooth"] }
 
 
 [build-system]

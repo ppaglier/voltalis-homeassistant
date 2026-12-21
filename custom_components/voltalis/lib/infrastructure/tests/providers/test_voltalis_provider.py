@@ -2,6 +2,7 @@ from datetime import date, datetime
 from typing import AsyncGenerator, TypeAlias
 
 import pytest
+import pytest_asyncio
 
 from custom_components.voltalis.lib.domain.devices_management.climates.manual_setting import (
     ManualSetting,
@@ -669,7 +670,7 @@ class VoltalisProviderFixture(BaseFixture):
 pytestmark = [pytest.mark.asyncio(loop_scope="module"), pytest.mark.enable_socket]
 
 
-@pytest.fixture(scope="module", params=VoltalisProviderFixture.TESTED_PROVIDERS)
+@pytest_asyncio.fixture(scope="module", loop_scope="module", params=VoltalisProviderFixture.TESTED_PROVIDERS)
 async def fixture_all(request: pytest.FixtureRequest) -> AsyncGenerator[VoltalisProviderFixture, None]:
     """
     Before all tests, start the server.
