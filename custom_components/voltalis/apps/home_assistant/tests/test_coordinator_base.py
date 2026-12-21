@@ -19,6 +19,8 @@ from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisValidationException,
 )
 
+pytestmark = pytest.mark.unit
+
 LOGGER = logging.getLogger("tests.voltalis.coordinator")
 
 
