@@ -67,8 +67,8 @@
   },
   "entity": {
     "sensor": {
-      "device_connected": {
-        "name": "Connection status",
+      "device_health_status": {
+        "name": "Health status",
         "state": {
           "ok": "Connected",
           "nok": "Disconnected",
@@ -77,26 +77,44 @@
           "comm_error": "Communication error"
         }
       },
-      "live_consumption": {
-        "name": "Live Consumption"
+      "system_live_power": {
+        "name": "Live power"
       },
-      "daily_consumption": {
-        "name": "Daily Consumption"
+      "system_energy_daily": {
+        "name": "Energy today (1 h delay)"
       },
-      "daily_consumption_peak": {
-        "name": "Daily Consumption (Peak)"
+      "system_energy_daily_peak": {
+        "name": "Energy today peak (1 h delay)"
       },
-      "daily_consumption_offpeak": {
-        "name": "Daily Consumption (Off-Peak)"
+      "system_energy_daily_off-peak": {
+        "name": "Energy today off-peak (1 h delay)"
       },
-      "device_daily_consumption": {
-        "name": "Daily Consumption"
+      "system_energy_cost": {
+        "name": "Energy cost"
       },
-      "device_daily_consumption_peak": {
-        "name": "Daily Consumption (Peak)"
+      "system_energy_cost_peak": {
+        "name": "Energy cost (Peak)"
       },
-      "device_daily_consumption_offpeak": {
-        "name": "Daily Consumption (Off-Peak)"
+      "system_energy_cost_off-peak": {
+        "name": "Energy cost (Off-Peak)"
+      },
+      "statistic_energy": {
+        "name": "Energy"
+      },
+      "statistic_energy_peak": {
+        "name": "Energy (Peak)"
+      },
+      "statistic_energy_off-peak": {
+        "name": "Energy (Off-Peak)"
+      },
+      "device_energy_daily": {
+        "name": "Energy today (1 h delay)"
+      },
+      "device_energy_daily_peak": {
+        "name": "Energy today peak (1 h delay)"
+      },
+      "device_energy_daily_off-peak": {
+        "name": "Energy today off-peak (1 h delay)"
       },
       "device_programming": {
         "name": "Programming",
@@ -121,21 +139,24 @@
       "energy_contract_subscribed_power": {
         "name": "Subscribed Power"
       },
-      "energy_contract_kwh_current_cost": {
-        "name": "kWh Current Cost"
+      "energy_contract_kwh_current_price": {
+        "name": "kWh current price"
       },
-      "energy_contract_kwh_off_peak_cost": {
-        "name": "kWh Off-Peak Cost"
+      "energy_contract_kwh_price": {
+        "name": "kWh price"
       },
-      "energy_contract_kwh_peak_cost": {
-        "name": "kWh Peak Cost"
+      "energy_contract_kwh_off-peak_price": {
+        "name": "kWh Off-Peak price"
       },
-      "energy_contract_current_mode": {
-        "name": "Energy Contract Current Mode",
+      "energy_contract_kwh_peak_price": {
+        "name": "kWh Peak price"
+      },
+      "energy_contract_current_tariff": {
+        "name": "Current tariff",
         "state": {
           "base": "Base",
           "peak": "Peak",
-          "offpeak": "Off-Peak"
+          "off-peak": "Off-Peak"
         }
       }
     },
@@ -152,7 +173,7 @@
           "auto": "Auto"
         }
       },
-      "program_select": {
+      "system_program": {
         "name": "Program",
         "state": {
           "internal_program-none": "No Program",
@@ -176,6 +197,14 @@
           "auto": "Auto"
         }
       }
+    }
+  },
+  "exceptions": {
+    "statistics_backfill_title": {
+      "message": "Voltalis statistics synchronization"
+    },
+    "statistics_backfill": {
+      "message": "Voltalis is retrieving historical statistics in the background, for up to one year. This notification will be removed when synchronization is complete."
     }
   },
   "services": {

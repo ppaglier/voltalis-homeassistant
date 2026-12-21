@@ -10,42 +10,39 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
     VoltalisEnergyContractEntity,
 )
-from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
-from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_connected_sensor import (
-    VoltalisDeviceConnectedSensor,
+from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_system_entity import (
+    VoltalisSystemEntity,
 )
+from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_current_mode_sensor import (  # noqa: E501
     VoltalisDeviceCurrentModeSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_daily_consumption_sensor import (  # noqa: E501
-    VoltalisDeviceDailyConsumptionSensor,
+from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_energy_daily_sensor import (  # noqa: E501
+    VoltalisDeviceEnergyDailySensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_daily_consumption_sensor_peak_offpeak import (  # noqa: E501
-    VoltalisDeviceDailyConsumptionPeakOffPeakSensor,
+from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_health_status_sensor import (  # noqa: E501
+    VoltalisDeviceHealthStatusSensor,
 )
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_programming_sensor import (
     VoltalisDeviceProgrammingSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.current_mode_sensor import (
-    VoltalisEnergyContractCurrentModeSensor,
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.current_tariff_sensor import (
+    VoltalisEnergyContractCurrentTariffSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.daily_consumption_sensor import (
-    VoltalisEnergyContractDailyConsumptionSensor,
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.kwh_current_price_sensor import (
+    VoltalisEnergyContractKwhCurrentPriceSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.kwh_current_cost_sensor import (
-    VoltalisEnergyContractKwhCurrentCostSensor,
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.kwh_price_sensor import (
+    VoltalisEnergyContractKwhPriceSensor,
 )
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.kwh_offpeak_cost_sensor import (
-    VoltalisEnergyContractKwhOffPeakCostSensor,
-)
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.kwh_peak_cost_sensor import (
-    VoltalisEnergyContractKwhPeakCostSensor,
-)
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.live_consumption_sensor import (
-    VoltalisEnergyContractLiveConsumptionSensor,
-)
-from custom_components.voltalis.apps.home_assistant.entities.energy_contract.subscribed_power_sensor import (
+from custom_components.voltalis.apps.home_assistant.entities.energy_contract_entities.subscribed_power_sensor import (
     VoltalisEnergyContractSubscribedPowerSensor,
+)
+from custom_components.voltalis.apps.home_assistant.entities.system_entities.energy_daily_sensor import (
+    VoltalisSystemEnergyDailySensor,
+)
+from custom_components.voltalis.apps.home_assistant.entities.system_entities.live_power_sensor import (
+    VoltalisSystemLivePowerSensor,
 )
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
@@ -68,35 +65,33 @@ async def async_setup_entry(
     energy_contract_sensors: list[VoltalisEnergyContractEntity] = []
     current_contract = next(iter(energy_contract_coordinator.data.values()), None)
     if current_contract is not None:
-        energy_contract_sensors.append(VoltalisEnergyContractLiveConsumptionSensor(entry, current_contract))
         energy_contract_sensors.append(VoltalisEnergyContractSubscribedPowerSensor(entry, current_contract))
-        energy_contract_sensors.append(VoltalisEnergyContractCurrentModeSensor(entry, current_contract))
-
-        energy_contract_sensors.append(VoltalisEnergyContractKwhCurrentCostSensor(entry, current_contract))
-
-        energy_contract_sensors.append(VoltalisEnergyContractDailyConsumptionSensor(entry, current_contract, None))
 
         # Create peak/off-peak specific sensors
-        if current_contract.type is EnergyContractTypeEnum.PEAK_OFFPEAK:
-            energy_contract_sensors.append(VoltalisEnergyContractKwhPeakCostSensor(entry, current_contract))
-            energy_contract_sensors.append(VoltalisEnergyContractKwhOffPeakCostSensor(entry, current_contract))
+        if current_contract.type == EnergyContractTypeEnum.BASE:
+            energy_contract_sensors.append(VoltalisEnergyContractKwhPriceSensor(entry, current_contract, None))
 
-            energy_contract_sensors.append(
-                VoltalisEnergyContractDailyConsumptionSensor(entry, current_contract, "peak")
-            )
-            energy_contract_sensors.append(
-                VoltalisEnergyContractDailyConsumptionSensor(entry, current_contract, "offpeak")
-            )
+        elif current_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK:
+            energy_contract_sensors.append(VoltalisEnergyContractCurrentTariffSensor(entry, current_contract))
+            energy_contract_sensors.append(VoltalisEnergyContractKwhCurrentPriceSensor(entry, current_contract))
+            energy_contract_sensors.append(VoltalisEnergyContractKwhPriceSensor(entry, current_contract, "peak"))
+            energy_contract_sensors.append(VoltalisEnergyContractKwhPriceSensor(entry, current_contract, "off-peak"))
+
+    system_sensors: list[VoltalisSystemEntity] = []
+    system_sensors.append(VoltalisSystemLivePowerSensor(entry))
+    system_sensors.append(VoltalisSystemEnergyDailySensor(entry, None))
+    if current_contract and current_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK:
+        system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "peak"))
+        system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "off-peak"))
 
     device_sensors: list[VoltalisDeviceEntity] = []
-
     for device in device_coordinator.data.values():
-        # Create the consumption sensor for each device
-        device_sensors.append(VoltalisDeviceDailyConsumptionSensor(entry, device))
+        # Create the energy sensor for each device
+        device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, None))
 
         # Create the connected sensor for each device (if status is available)
         if health_coordinator.data.get(device.id) is not None:
-            device_sensors.append(VoltalisDeviceConnectedSensor(entry, device))
+            device_sensors.append(VoltalisDeviceHealthStatusSensor(entry, device))
 
         if device.programming.mode is not None:
             device_sensors.append(VoltalisDeviceCurrentModeSensor(entry, device))
@@ -105,18 +100,16 @@ async def async_setup_entry(
         if device.programming.prog_type is not None:
             device_sensors.append(VoltalisDeviceProgrammingSensor(entry, device))
 
-        if current_contract is not None and current_contract.type is EnergyContractTypeEnum.PEAK_OFFPEAK:
-            device_sensors.append(
-                VoltalisDeviceDailyConsumptionPeakOffPeakSensor(entry, device, current_contract, "peak")
-            )
-            device_sensors.append(
-                VoltalisDeviceDailyConsumptionPeakOffPeakSensor(entry, device, current_contract, "offpeak")
-            )
+        if current_contract is not None and (current_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK):
+            device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, "peak"))
+            device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, "off-peak"))
 
     all_entities: dict[str, VoltalisBaseEntity] = {
-        sensor.unique_internal_name: sensor for sensor in (energy_contract_sensors + device_sensors)
+        sensor.unique_internal_name: sensor for sensor in (energy_contract_sensors + system_sensors + device_sensors)
     }
     async_add_entities(all_entities.values(), update_before_add=True)
     voltalis_home_assistant_module.logger.info(
-        f"Added {len(all_entities)} Voltalis sensor entities: {list(all_entities.keys())}"
+        "Added %s Voltalis sensor entities: %s",
+        len(all_entities),
+        list(all_entities.keys()),
     )

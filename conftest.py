@@ -7,13 +7,8 @@ from typing import Any
 import pytest
 import pytest_socket
 
-pytest_plugins = ["pytest_homeassistant_custom_component"]
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: Any) -> Generator[None, None, None]:
-    """Enable custom integrations for all tests."""
-    yield
+# The pytest-homeassistant plugin loads automatically and its hass fixture
+# enables custom integrations by default.
 
 
 @pytest.fixture(autouse=True)

@@ -1,10 +1,9 @@
 import logging
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 
 from aiohttp import ClientSession
 from pydantic import SecretStr
 
-from custom_components.voltalis.const import VOLTALIS_API_LOGIN_ROUTE
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
 from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientException,
@@ -20,7 +19,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
     It implements authentication and token management.
     """
 
-    LOGIN_ROUTE = VOLTALIS_API_LOGIN_ROUTE
+    LOGIN_ROUTE = "/auth/login"
 
     class Storage(TypedDict):
         """Dict that represent the storage of the client"""
@@ -28,7 +27,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         username: str | None
         password: SecretStr | None
         auth_token: SecretStr | None
-        default_site_id: str | None
+        site_id: str | None
 
     def __init__(
         self,
@@ -43,7 +42,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             username=None,
             password=None,
             auth_token=None,
-            default_site_id=None,
+            site_id=None,
         )
 
         # Configure logger
@@ -86,7 +85,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             url="/api/account/me",
             method="GET",
         )
-        return cast(str, response.data["defaultSite"]["id"])
+        return str(response.data["defaultSite"]["id"])
 
     async def login(self, *, username: str, password: SecretStr) -> None:
         """Execute Voltalis login."""
@@ -101,7 +100,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         self.__storage["password"] = password
 
         self.__storage["auth_token"] = token
-        self.__storage["default_site_id"] = await self.__get_me()
+        self.__storage["site_id"] = await self.__get_me()
 
         self.__logger.info("Voltalis login successful")
 
@@ -117,7 +116,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         self.__storage["password"] = None
 
         self.__storage["auth_token"] = None
-        self.__storage["default_site_id"] = None
+        self.__storage["site_id"] = None
 
     async def send_request(
         self,
@@ -128,7 +127,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         query_params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         **kwargs: Any,
-    ) -> HttpClientResponse[TData]:
+    ) -> HttpClientResponse[TData]:  # pyright: ignore[reportInvalidTypeVarUse]
         """Send http requests to Voltalis."""
 
         can_retry = kwargs.pop("can_retry", True)
@@ -150,8 +149,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             headers["Authorization"] = f"Bearer {self.__storage['auth_token'].get_secret_value()}"
 
         _url = url
-        if self.__storage["default_site_id"] is not None:
-            _url = url.format(site_id=self.__storage["default_site_id"])
+        if self.__storage["site_id"] is not None:
+            _url = url.format(site_id=self.__storage["site_id"])
 
         try:
             response: HttpClientResponse[TData] = await super().send_request(

@@ -10,8 +10,6 @@ from custom_components.voltalis.apps.home_assistant.entities.config_entry_data i
 class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any]]]):
     """Base class for all Voltalis entities."""
 
-    _unique_id_suffix: str = ""
-
     def __init__(
         self,
         entry: VoltalisConfigEntry,
@@ -22,7 +20,7 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
         self._voltalis_module = entry.runtime_data.voltalis_home_assistant_module
         self._entry = entry
 
-        if len(self._unique_id_suffix) == 0:
+        if not self._attr_translation_key:
             raise ValueError("Unique ID suffix must be defined in subclass.")
 
     @property

@@ -1,11 +1,56 @@
-[tool.poetry]
+[project]
 name = "voltalis-homeassistant"
-version = "0.6.8"
+version = "0.7.0-rc.1"
 description = "Voltalis integration in Home Assistant"
-authors = ["Pierre-Louis Pagliero"]
+authors = [{ name = "Pierre-Louis Pagliero" }]
 license = "MIT"
 readme = "README.md"
-packages = [{ include = "custom_components" }]
+requires-python = ">=3.14.3"
+dependencies = [
+    "homeassistant>=2026.12.3,<2027",
+    "pydantic>=2.13.5,<3",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0,<3",
+    "ruff>=0.17.8,<0.18",
+    "taskipy>=1.14.1,<2",
+]
+test = [
+    "dictdiffer>=0.10.0,<0.11",
+    "pytest>=9.2.0,<10",
+    "pytest-aiohttp>=1.1.1,<2",
+    "pytest-cov>=7.1.0,<8",
+    "pytest-env>=1.11.2,<2",
+    # The bluetooth extra pins habluetooth & co to the versions Home Assistant uses: the plugin patches them in every test.
+    "pytest-homeassistant[bluetooth]>=2026.12.3,<2027",
+]
+# Packages Home Assistant would otherwise install at runtime, preinstalled in the dev Docker image.
+docker = [
+    # The frontend's service list imports the base components (ai_task, assist_satellite, ...):
+    # requirements of conversation, tts, ffmpeg and camera, pinned as in their manifests
+    # (bump them with homeassistant, or Home Assistant reinstalls them at startup).
+    "gazetteer-matcher==1.1.0",
+    "ha-ffmpeg==3.2.2",
+    "hassil==3.13.1",
+    "home-assistant-intents==2026.12.1",
+    "mutagen==1.48.1",
+    "pyspeex-noise==1.0.2",
+    "pyturbojpeg==1.8.3",
+    # Faster compression for the HTTP server
+    "isal>=1.7.2,<2",
+    "zlib-ng>=1.0.0,<2",
+    # Voice activity detection, built from source (see no-binary-package)
+    "pymicro-vad>=2.1.0,<3",
+]
+
+[tool.uv]
+# The integration is not a Python package to build or publish: only its environment is managed
+package = false
+default-groups = ["dev", "test"]
+# The dev image builds it from source rather than using the prebuilt wheel
+no-binary-package = ["pymicro-vad"]
 
 
 [tool.taskipy.tasks]
@@ -27,14 +72,25 @@ packages = [{ include = "custom_components" }]
 
 
 [tool.pytest.ini_options]
+# The integration is not installed as a package: tests import custom_components from the repository root
+pythonpath = ["."]
 cache_dir = ".venv/.pytest_cache"
-addopts = "--strict-markers --ignore=.venv --import-mode=importlib"
+# respx plugin disabled so Home Assistant installs its httpx alias first (pytest-homeassistant README).
+addopts = "--strict-markers --ignore=.venv --import-mode=importlib -p no:respx"
 markers = [
     "unit: units tests",
     "integration: integration tests",
     "e2e: end to end tests",
 ]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Warnings raised by third-party code we cannot change. Filters are narrow so warnings from our code still show.
+filterwarnings = [
+    # Home Assistant subclasses aiohttp's web.Application
+    "ignore:Inheritance class HomeAssistantApplication from web.Application is discouraged:DeprecationWarning",
+    # backoff 2.2.1, the latest release, used by Home Assistant
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:backoff",
+]
 
 [tool.pytest_env]
 ENVIRONMENT = "test"
@@ -64,7 +120,17 @@ target-version = "py314"
 
 [tool.ruff.lint]
 # Enable pycodestyle (`E`) and Pyflakes (`F`) codes by default.
-select = ["E", "F", "D101", "D104", "D105", "D106", "W291", "W292", "I001"]
+select = ["E", "F", "D101", "D104", "D105", "D106", "W291", "W292", "I001", "TID251"]
+
+# lib/ must not depend on Home Assistant (see docs/architecture.md).
+# TID251 is only enforced on lib/ code, not on its tests.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"homeassistant".msg = "lib/ must stay independent of Home Assistant (see docs/architecture.md)"
+"custom_components.voltalis.const".msg = "const.py imports Home Assistant: lib/ must not use it"
+
+[tool.ruff.lint.per-file-ignores]
+"!custom_components/voltalis/lib/**" = ["TID251"]
+"custom_components/voltalis/lib/**/tests/**" = ["TID251"]
 
 
 [tool.ruff.lint.pycodestyle]
@@ -95,29 +161,3 @@ implicit_optional = false
 init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
-
-
-[tool.poetry.dependencies]
-python = ">=3.14.3,<4.0"
-taskipy = "^1.14.1"
-homeassistant = "^2026.8.1"
-pydantic = "^2.13.4"
-
-
-[tool.poetry.group.dev.dependencies]
-ruff = "^0.16.3"
-mypy = "^2.3.0"
-
-
-[tool.poetry.group.test.dependencies]
-pytest = "9.0.3"
-dictdiffer = "^0.10.0"
-pytest-env = "^1.7.0"
-pytest-cov = "^7.1.0"
-pytest-aiohttp = "^1.1.0"
-pytest-homeassistant-custom-component = "^0.13.355"
-
-
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"

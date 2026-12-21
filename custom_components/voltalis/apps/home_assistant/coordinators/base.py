@@ -37,46 +37,39 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         self._was_unavailable = False  # Track previous availability state for one-shot logging
 
     def _handle_update_error(self, err: Exception) -> Exception:
+        # Already unavailable: the error was logged when the outage started
         if self._was_unavailable:
             return UpdateFailed("Voltalis API unavailable")
-
-        was_unavailable = self._was_unavailable
 
         self._was_unavailable = True
 
         if isinstance(err, VoltalisAuthenticationException):
-            if not was_unavailable:
-                self.logger.error("Voltalis authentication failed: %s", err)
-                self.hass.async_create_task(
-                    self.hass.config_entries.flow.async_init(
-                        self._voltalis_module.entry.domain,
-                        context={
-                            "source": config_entries.SOURCE_REAUTH,
-                            "entry_id": self._voltalis_module.entry.entry_id,
-                        },
-                        data=self._voltalis_module.entry.data,
-                    )
+            self.logger.error("Voltalis authentication failed: %s", err)
+            self.hass.async_create_task(
+                self.hass.config_entries.flow.async_init(
+                    self._voltalis_module.entry.domain,
+                    context={
+                        "source": config_entries.SOURCE_REAUTH,
+                        "entry_id": self._voltalis_module.entry.entry_id,
+                    },
+                    data=self._voltalis_module.entry.data,
                 )
-
+            )
             return UpdateFailed("Authentication failed")
 
         if isinstance(err, VoltalisConnectionException):
-            if not was_unavailable:
-                self.logger.error("Voltalis connection error: %s", err)
+            self.logger.error("Voltalis connection error: %s", err)
             return UpdateFailed("Voltalis connection error")
 
         if isinstance(err, VoltalisValidationException):
-            if not was_unavailable:
-                self.logger.error("Voltalis data validation error: %s", err)
+            self.logger.error("Voltalis data validation error: %s", err)
             return UpdateFailed("Voltalis data validation error")
 
         if isinstance(err, VoltalisException):
-            if not was_unavailable:
-                self.logger.error("Voltalis API error: %s", err)
+            self.logger.error("Voltalis API error: %s", err)
             return UpdateFailed("Voltalis API error")
 
-        if not was_unavailable:
-            self.logger.exception("Unexpected error while updating Voltalis data")
+        self.logger.exception("Unexpected error while updating Voltalis data")
         return UpdateFailed(f"Unexpected error: {err}")
 
     @abstractmethod

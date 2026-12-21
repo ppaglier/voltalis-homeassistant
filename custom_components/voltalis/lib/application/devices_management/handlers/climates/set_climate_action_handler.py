@@ -1,13 +1,12 @@
 from logging import Logger
 
-from homeassistant.components.climate.const import HVACAction
-
+from custom_components.voltalis.lib.application.devices_management.commands.set_climate_action_command import (
+    SetClimateActionCommand,
+)
 from custom_components.voltalis.lib.application.devices_management.helpers.get_appropriate_temperature import (
     get_appropriate_temperature,
 )
-from custom_components.voltalis.lib.application.devices_management.queries.set_climate_action_command import (
-    SetClimateActionCommand,
-)
+from custom_components.voltalis.lib.domain.devices_management.climates.climate_enum import ClimateActionEnum
 from custom_components.voltalis.lib.domain.devices_management.climates.climate_management_service import (
     ClimateManagementService,
 )
@@ -60,7 +59,7 @@ class SetClimateActionHandler:
             default_comfort_temperature=self.__default_comfort_temperature,
         )
 
-        if command.action is HVACAction.HEATING:
+        if command.action is ClimateActionEnum.HEATING:
             await self.__climate_service.set_manual_mode(
                 manual_setting_id=command.device.manual_setting.id,
                 device_id=command.device.id,
@@ -69,7 +68,7 @@ class SetClimateActionHandler:
                 temperature_target=target_temp,
             )
             return
-        if command.action is HVACAction.IDLE:
+        if command.action is ClimateActionEnum.IDLE:
             await self.__climate_service.disable_manual_mode(
                 manual_setting_id=command.device.manual_setting.id,
                 device_id=command.device.id,

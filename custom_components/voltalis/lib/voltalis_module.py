@@ -21,10 +21,12 @@ from custom_components.voltalis.lib.application.devices_management.handlers.clim
 from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_device_mode_handler import (  # noqa: E501
     GetDeviceModeHandler,
 )
-from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices import GetDevicesHandler
-from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_daily_consumption_handler import (  # noqa: E501
-    GetDevicesDailyConsumptionHandler,
+from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_daily_energy_handler import (  # noqa: E501
+    GetDevicesDailyEnergyHandler,
 )  # noqa: E501
+from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_handler import (
+    GetDevicesHandler,
+)
 from custom_components.voltalis.lib.application.devices_management.handlers.devices.get_devices_health_handler import (
     GetDevicesHealthHandler,
 )  # noqa: E501
@@ -46,14 +48,14 @@ from custom_components.voltalis.lib.application.devices_management.handlers.wate
 from custom_components.voltalis.lib.application.energy_contracts.handlers.get_current_energy_contract_handler import (
     GetCurrentEnergyContractHandler,
 )
-from custom_components.voltalis.lib.application.energy_contracts.handlers.get_energy_contract_current_kwh_cost_handler import (  # noqa: E501
-    GetEnergyContractCurrentKwhCostHandler,
+from custom_components.voltalis.lib.application.energy_contracts.handlers.get_energy_contract_current_tariff_handler import (  # noqa: E501
+    GetEnergyContractCurrentTariffHandler,
 )
-from custom_components.voltalis.lib.application.energy_contracts.handlers.get_energy_contract_current_mode_handler import (  # noqa: E501
-    GetEnergyContractCurrentModeHandler,
+from custom_components.voltalis.lib.application.energy_contracts.handlers.get_energy_contract_kwh_current_price_handler import (  # noqa: E501
+    GetEnergyContractKwhCurrentPriceHandler,
 )
-from custom_components.voltalis.lib.application.energy_contracts.handlers.get_live_consumption_handler import (
-    GetLiveConsumptionHandler,
+from custom_components.voltalis.lib.application.energy_contracts.handlers.get_live_power_handler import (
+    GetLivePowerHandler,
 )
 from custom_components.voltalis.lib.application.programs_management.handlers.get_programs_handler import (
     GetProgramsHandler,
@@ -113,8 +115,7 @@ class VoltalisModule:
         self.get_devices_health_handler = GetDevicesHealthHandler(
             voltalis_provider=self.__voltalis_provider,
         )
-        self.get_devices_daily_consumption_handler = GetDevicesDailyConsumptionHandler(
-            date_provider=self.date_provider,
+        self.get_devices_daily_energy_handler = GetDevicesDailyEnergyHandler(
             voltalis_provider=self.__voltalis_provider,
         )
         self.get_device_mode_handler = GetDeviceModeHandler()
@@ -192,11 +193,11 @@ class VoltalisModule:
             date_provider=self.date_provider,
             voltalis_provider=self.__voltalis_provider,
         )
-        self.get_energy_contract_current_mode_handler = GetEnergyContractCurrentModeHandler(
+        self.get_energy_contract_current_tariff_handler = GetEnergyContractCurrentTariffHandler(
             date_provider=self.date_provider,
         )
-        self.get_energy_contract_current_kwh_cost_handler = GetEnergyContractCurrentKwhCostHandler()
-        self.get_live_consumption_handler = GetLiveConsumptionHandler(
+        self.get_energy_contract_kwh_current_price_handler = GetEnergyContractKwhCurrentPriceHandler()
+        self.get_live_power_handler = GetLivePowerHandler(
             voltalis_provider=self.__voltalis_provider,
         )
 
