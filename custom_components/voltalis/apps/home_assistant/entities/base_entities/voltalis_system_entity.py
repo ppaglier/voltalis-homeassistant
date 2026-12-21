@@ -7,7 +7,10 @@ from custom_components.voltalis.apps.home_assistant.coordinators.base import Bas
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_base_entity import (
     VoltalisBaseEntity,
 )
-from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
+    VoltalisConfigEntry,
+    get_system_device_name,
+)
 from custom_components.voltalis.const import DOMAIN
 
 
@@ -28,7 +31,10 @@ class VoltalisSystemEntity(VoltalisBaseEntity):
 
         self._attr_device_info: DeviceInfo = DeviceInfo(  # pyright: ignore[reportIncompatibleVariableOverride]
             identifiers={(DOMAIN, f"{unique_id}_system")},
-            name="Voltalis",
+            name=get_system_device_name(
+                site_id=entry.runtime_data.site_id,
+                has_several_sites=entry.runtime_data.has_several_sites,
+            ),
             manufacturer="Voltalis",
             configuration_url="https://myvoltalis.com",
             entry_type=DeviceEntryType.SERVICE,

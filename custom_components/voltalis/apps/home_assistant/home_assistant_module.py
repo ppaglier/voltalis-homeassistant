@@ -148,8 +148,9 @@ class VoltalisHomeAssistantModule(VoltalisModule):
                 password=password,
                 site_id=site_id,
             )
-            if site_id is not None:
-                await self._voltalis_client.check_site(site_id)
+            current_site_id = cast(str, self._voltalis_client.storage["site_id"])
+            # Also checks that a stored site is still on the account
+            sites = await self._voltalis_client.check_site(current_site_id)
         except VoltalisAuthenticationException as err:
             # Home Assistant starts the reauth flow for us
             raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
@@ -168,7 +169,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(
             voltalis_home_assistant_module=self,
-            site_id=cast(str, self._voltalis_client.storage["site_id"]),
+            site_id=current_site_id,
+            has_several_sites=len(sites) > 1,
         )
 
         if site_id is None:
@@ -271,7 +273,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         """
         Store the site of an entry created before multi-site support, so it stays on this site even if the
         account default site changes, and give the entry the same unique ID and title as the entries added since.
-        Runs before the update listener is registered, so it does not reload the entry.
+        The integration has no update listener, so updating the entry does not reload it.
         """
 
         username = self.entry.data["username"]

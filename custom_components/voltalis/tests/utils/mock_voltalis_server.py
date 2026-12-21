@@ -131,6 +131,15 @@ class MockVoltalisServer:
 
         self.__voltalis_api.reset_request_handlers()
 
+    def get_requested_site_ids(self) -> set[str]:
+        """Get the site ids of the /api/site/{site_id}/... requests received since the last reset."""
+
+        return {
+            path.split("/")[3]
+            for path in self.__voltalis_api.get_requested_paths()
+            if path.startswith("/api/site/") and len(path.split("/")) > 3
+        }
+
     def given_account_payload(self, data: dict) -> None:
         """Replace the answer of /api/account/me, for example with an invalid payload. Call after given_login_ok."""
 

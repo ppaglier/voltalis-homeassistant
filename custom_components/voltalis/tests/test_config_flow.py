@@ -88,6 +88,19 @@ def _site_options(result: dict) -> list[str]:
 
 
 @pytest.mark.e2e
+async def test_config_flow_account_without_site_shows_no_sites(fixture: HomeAssistantFixture) -> None:
+    """Test that an account with no site at all shows the no_sites error."""
+
+    fixture.voltalis_server.given_login_ok()
+    fixture.voltalis_server.given_account_payload({"defaultSite": None, "otherSites": []})
+
+    result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {"base": "no_sites"}
+
+
+@pytest.mark.e2e
 async def test_config_flow_multi_site_shows_site_step(fixture: HomeAssistantFixture) -> None:
     """Test that an account with several sites has to choose the site to add."""
 

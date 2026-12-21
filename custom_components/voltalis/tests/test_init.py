@@ -8,7 +8,7 @@ from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
-from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.const import CONF_DEFAULT_TEMP, DOMAIN
 
 
 @pytest.mark.e2e
@@ -87,7 +87,10 @@ async def test_log_level_option_applies_to_api_loggers(fixture: HomeAssistantFix
     """The log_level option must also drive the HTTP client and provider loggers."""
 
     entry = fixture.get_config_entry()
-    fixture.hass.config_entries.async_update_entry(entry, options={**entry.options, "log_level": "debug"})
+    options_result = await fixture.hass.config_entries.options.async_init(entry.entry_id)
+    await fixture.hass.config_entries.options.async_configure(
+        options_result["flow_id"], user_input={**entry.options, "log_level": "debug"}
+    )
     await fixture.hass.async_block_till_done()
 
     for logger_name in (
@@ -115,26 +118,22 @@ async def test_integration_unload(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
-async def test_config_entry_update_listener(fixture: HomeAssistantFixture) -> None:
-    """Test that the config entry update listener works."""
+async def test_options_flow_reloads_the_entry(fixture: HomeAssistantFixture) -> None:
+    """Saving the options reloads the entry (OptionsFlowWithReload, there is no update listener)."""
 
-    # Get the config entry
-    entries = fixture.hass.config_entries.async_entries(DOMAIN)
-    assert len(entries) == 1
-    entry = entries[0]
+    entry = fixture.get_config_entry()
+    module_before = entry.runtime_data.voltalis_home_assistant_module
 
-    # Verify entry is loaded
-    assert entry.state.name == "LOADED"
+    options_result = await fixture.hass.config_entries.options.async_init(entry.entry_id)
+    await fixture.hass.config_entries.options.async_configure(
+        options_result["flow_id"], user_input={CONF_DEFAULT_TEMP: 19.5}
+    )
+    await fixture.hass.async_block_till_done()
 
-    # Update the entry options (this triggers the update listener)
-    fixture.hass.config_entries.async_update_entry(entry, options={"test_option": "test_value"})
-
-    # Trigger the update listener by reloading
-    result = await fixture.hass.config_entries.async_reload(entry.entry_id)
-    assert result is True
-
-    # Verify entry is still loaded after reload
-    assert entry.state.name == "LOADED"
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.options[CONF_DEFAULT_TEMP] == 19.5
+    # A new module is built at each setup
+    assert entry.runtime_data.voltalis_home_assistant_module is not module_before
 
 
 # We can't use the module-level because of the hass fixture scope

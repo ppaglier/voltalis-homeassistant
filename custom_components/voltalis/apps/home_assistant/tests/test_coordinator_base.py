@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.helpers.update_coordinator import UpdateFailed, UpdateFailedUnreachable
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
@@ -50,7 +50,6 @@ def coordinator(hass: HomeAssistant) -> FakeVoltalisCoordinator:
 @pytest.mark.parametrize(
     "error,message,log",
     [
-        (VoltalisConnectionException("timeout"), "Voltalis connection error", "Voltalis connection error: timeout"),
         (VoltalisValidationException("bad"), "Voltalis data validation error", "Voltalis data validation error: bad"),
         (VoltalisException("boom"), "Voltalis API error", "Voltalis API error: boom"),
         (ValueError("oops"), "Unexpected error: oops", "Unexpected error while updating Voltalis data"),
@@ -87,6 +86,21 @@ async def test_an_error_is_logged_once_until_the_api_is_back(
     with pytest.raises(UpdateFailed, match=message):
         await coordinator._async_update_data()
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [log]
+
+
+async def test_a_connection_error_is_logged_at_info_level(
+    coordinator: FakeVoltalisCoordinator,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An unreachable Voltalis API is an expected outage: logged once at info level, as UpdateFailedUnreachable."""
+
+    caplog.set_level(logging.INFO, logger=LOGGER.name)
+    coordinator.next_result = VoltalisConnectionException("timeout")
+
+    with pytest.raises(UpdateFailedUnreachable, match="Voltalis connection error"):
+        await coordinator._async_update_data()
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert "Voltalis connection error: timeout" in caplog.text
 
 
 async def test_an_authentication_error_starts_the_reauthentication(

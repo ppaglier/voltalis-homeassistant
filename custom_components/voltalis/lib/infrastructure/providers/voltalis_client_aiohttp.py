@@ -103,8 +103,11 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 if all(existing.id != site.id for existing in sites):
                     sites.append(site)
         except (ValidationError, AttributeError, TypeError) as err:
-            self.__logger.error("Error parsing the account sites: %s", err)
-            raise VoltalisValidationException("Invalid account sites returned by the Voltalis API") from err
+            # The validation error holds the site addresses (personal data): only log where it failed, and do not
+            # chain it, so tracebacks do not show it either
+            locations = [error["loc"] for error in err.errors()] if isinstance(err, ValidationError) else []
+            self.__logger.error("Error parsing the account sites (%s): %s", type(err).__name__, locations)
+            raise VoltalisValidationException("Invalid account sites returned by the Voltalis API") from None
         return sites
 
     async def __get_default_site_id(self) -> str:
@@ -113,12 +116,16 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             raise VoltalisSiteNotFoundException("No site found for this Voltalis account")
         return sites[0].id
 
-    async def check_site(self, site_id: str) -> None:
-        """Raise VoltalisSiteNotFoundException if the logged account no longer has this site."""
+    async def check_site(self, site_id: str) -> list[VoltalisSiteDto]:
+        """
+        Return the sites of the logged account.
+        Raise VoltalisSiteNotFoundException if the account no longer has the given site.
+        """
 
         sites = await self.get_sites()
         if all(site.id != site_id for site in sites):
             raise VoltalisSiteNotFoundException(f"Site {site_id} is no longer available on this Voltalis account")
+        return sites
 
     async def login(self, *, username: str, password: SecretStr, site_id: str | None = None) -> None:
         """

@@ -263,7 +263,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "site_not_found"
 
             if not errors:
-                self.hass.config_entries.async_update_entry(
+                return self.async_update_reload_and_abort(
                     entry,
                     title=self.__get_updated_title(entry=entry, username=cast(str, username)),
                     data={
@@ -271,9 +271,8 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "username": username,
                         "password": cast(SecretStr, password).get_secret_value(),
                     },
+                    reason=success_reason,
                 )
-                await self.hass.config_entries.async_reload(entry.entry_id)
-                return self.async_abort(reason=success_reason)
 
         return self.async_show_form(
             step_id=step_id,
@@ -323,7 +322,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return VoltalisOptionsFlowHandler(config_entry)
 
 
-class VoltalisOptionsFlowHandler(config_entries.OptionsFlow):
+class VoltalisOptionsFlowHandler(config_entries.OptionsFlowWithReload):
     """Options flow for Voltalis."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
