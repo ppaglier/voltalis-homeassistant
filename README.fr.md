@@ -72,7 +72,7 @@ Avant d'installer cette intégration, vous avez besoin de :
 
 - Un compte Voltalis valide (l'email et le mot de passe que vous utilisez pour vous connecter à l'application mobile ou au site web Voltalis)
 - Au moins un appareil Voltalis installé et configuré dans votre maison
-- Home Assistant 2026.11.0 ou plus récent
+- Home Assistant 2026.12.3 ou plus récent
 
 ### Installation via HACS (Recommandé)
 
@@ -118,8 +118,23 @@ Avant d'installer cette intégration, vous avez besoin de :
     - **Adresse email** : L'adresse email associée à votre compte Voltalis
     - **Mot de passe** : Votre mot de passe de compte Voltalis
   5. Cliquez sur **Envoyer**
+  6. Si votre compte Voltalis gère plusieurs sites, choisissez le site à ajouter
 
   L'intégration validera vos identifiants et découvrira automatiquement tous vos appareils Voltalis.
+</details>
+
+### Plusieurs sites
+
+<details>
+  <summary>Cliquez pour voir comment ajouter plusieurs sites d'un même compte</summary>
+
+  Un compte Voltalis peut gérer plusieurs sites. Chaque site est ajouté comme une entrée distincte de l'intégration, nommée `email (id du site)`, et ses entités qui concernent tout le site appartiennent à un appareil `Voltalis (id du site)` :
+
+  1. Ajoutez l'intégration une première fois et choisissez un site
+  2. Ajoutez à nouveau l'intégration avec le même compte : seuls les sites pas encore configurés sont proposés
+  3. Recommencez pour chaque site
+
+  Les entrées créées avant la prise en charge de plusieurs sites sont liées au site par défaut du compte à leur premier démarrage, puis restent sur ce site. Elles sont aussi renommées `email (id du site)`, sauf si vous avez changé leur nom.
 </details>
 
 ### Reconfiguration
@@ -286,14 +301,14 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
-### Capteurs du contrat énergétique
+### Capteurs du système
 
-L'intégration fournit également des capteurs liés à votre contrat d'énergie :
+Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis**. Si votre compte Voltalis gère plusieurs sites, cet appareil s'appelle `Voltalis (<id du site>)` et les ID d'entité ci-dessous commencent par `voltalis_<id du site>_` (ex : `sensor.voltalis_1234_puissance_actuelle`).
 
 <details>
   <summary>Capteur de puissance actuelle</summary>
 
-  - **ID d'entité** : `sensor.<contract_name>_puissance_actuelle` (ex: `sensor.mon_contrat_puissance_actuelle`)
+  - **ID d'entité** : `sensor.voltalis_puissance_actuelle`
   - **Type** : Capteur de puissance avec classe d'état mesure
   - **Unité** : W (Watts)
   - **Classe de périphérique** : Puissance
@@ -302,37 +317,41 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
 </details>
 
 <details>
-  <summary>Capteur d'énergie journalière du contrat</summary>
+  <summary>Capteur d'énergie journalière du site</summary>
 
-  - **ID d'entité** : `sensor.<contract_name>_energie_journaliere` (ex: `sensor.mon_contrat_energie_journaliere`)
+  - **ID d'entité** : `sensor.voltalis_daily_energy`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Toujours fourni
 </details>
 
 <details>
-  <summary>Capteur d'énergie journalière du contrat en heures pleines</summary>
+  <summary>Capteur d'énergie journalière du site en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.<contract_name>_energie_journaliere_heures_pleines` (ex: `sensor.mon_contrat_energie_journaliere_heures_pleines`)
+  - **ID d'entité** : `sensor.voltalis_daily_energy_peak`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
 <details>
-  <summary>Capteur d'énergie journalière du contrat en heures creuses</summary>
+  <summary>Capteur d'énergie journalière du site en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.<contract_name>_energie_journaliere_heures_creuses` (ex: `sensor.mon_contrat_energie_journaliere_heures_creuses`)
+  - **ID d'entité** : `sensor.voltalis_daily_energy_off_peak`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du contrat pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
+
+### Capteurs du contrat énergétique
+
+L'intégration fournit également des capteurs liés à votre contrat d'énergie :
 
 <details>
   <summary>Capteur de puissance souscrite</summary>
@@ -431,7 +450,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
 <details>
   <summary>Sélection du programme</summary>
 
-  - **ID d'entité** : `select.voltalis_programme`
+  - **ID d'entité** : `select.voltalis_programme` (`select.voltalis_<id du site>_programme` si votre compte gère plusieurs sites)
   - **Type** : Sélection
   - **Description** : Permet de sélectionner des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis)
   - **Icône** : `mdi:playlist-edit`

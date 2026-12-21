@@ -3,7 +3,11 @@ from datetime import timedelta
 from typing import TypeVar
 
 from homeassistant import config_entries
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.lib.domain.shared.exceptions import (
@@ -58,8 +62,9 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             return UpdateFailed("Authentication failed")
 
         if isinstance(err, VoltalisConnectionException):
-            self.logger.error("Voltalis connection error: %s", err)
-            return UpdateFailed("Voltalis connection error")
+            # The Voltalis API cannot be reached: logged at info level (quality scale rule log-when-unavailable)
+            self.logger.info("Voltalis connection error: %s", err)
+            return UpdateFailedUnreachable("Voltalis connection error")
 
         if isinstance(err, VoltalisValidationException):
             self.logger.error("Voltalis data validation error: %s", err)

@@ -8,7 +8,7 @@ Base URL: `https://api.myvoltalis.com`. Auth: `Bearer` token.
 
 | Term | Meaning |
 |---|---|
-| Site (`site_id`) | A Voltalis home. The integration uses the account's default site. Every unique ID and statistic ID starts with it. |
+| Site (`site_id`) | A Voltalis home. An account can manage several sites (`defaultSite` + `otherSites`): each one is its own config entry, stored in `entry.data["site_id"]`. Entries created before multi-site support have no `site_id`: their first setup stores the account's default site in them. Every unique ID and statistic ID starts with it, so a site can only be added once. |
 | Appliance (`Device`) | A heater, a water heater, or `OTHER`. `OTHER` appliances are ignored. One appliance = one Home Assistant device. |
 | Manual setting | Voltalis' override of an appliance's schedule: mode, temperature, on/off, end date. It has **its own ID**, different from the appliance ID. Every device action updates a manual setting. |
 | Mode | `comfort`, `eco`, `away` (frost protection), `temperature`, `on`. |
@@ -21,7 +21,7 @@ Base URL: `https://api.myvoltalis.com`. Auth: `Bearer` token.
 | Method | Route | Used for |
 |---|---|---|
 | `POST` | `/auth/login` | Get the token. Not retried. |
-| `GET` | `/api/account/me` | Default `site_id` |
+| `GET` | `/api/account/me` | Account sites (`defaultSite`, `otherSites`) |
 | `DELETE` | `/auth/logout` | Unload |
 | `GET` | `/api/site/{site_id}/managed-appliance` | Devices |
 | `GET` | `/api/site/{site_id}/manualsetting` | Manual settings |

@@ -131,7 +131,29 @@ class MockVoltalisServer:
 
         self.__voltalis_api.reset_request_handlers()
 
-    def given_login_ok(self) -> None:
+    def get_requested_site_ids(self) -> set[str]:
+        """Get the site ids of the /api/site/{site_id}/... requests received since the last reset."""
+
+        return {
+            path.split("/")[3]
+            for path in self.__voltalis_api.get_requested_paths()
+            if path.startswith("/api/site/") and len(path.split("/")) > 3
+        }
+
+    def given_account_payload(self, data: dict) -> None:
+        """Replace the answer of /api/account/me, for example with an invalid payload. Call after given_login_ok."""
+
+        self.__voltalis_api.set_request_handler(
+            url="/api/account/me",
+            method="GET",
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data=data),
+            ),
+        )
+
+    def given_login_ok(self, *, other_site_ids: list[str] | None = None) -> None:
+        """Configure a successful login. The account default site is "1", other sites can be added."""
+
         self.__voltalis_api.set_request_handler(
             url="/auth/login",
             method="POST",
@@ -149,7 +171,13 @@ class MockVoltalisServer:
             new_request_handler=MockHttpServer.RequestHandler(
                 handle=lambda body, config: MockHttpServer.StubResponse(
                     status_code=200,
-                    data={"defaultSite": {"id": "1"}},
+                    data={
+                        "defaultSite": {"id": "1", "address": "1 rue de test", "city": "Paris"},
+                        "otherSites": [
+                            {"id": site_id, "address": "1 rue de test", "city": "Paris"}
+                            for site_id in other_site_ids or []
+                        ],
+                    },
                 ),
             ),
         )

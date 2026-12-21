@@ -45,6 +45,8 @@ class MockHttpServer:
     def __init__(self, logger: Logger) -> None:
         self.__logger = logger
         self.__request_handlers: dict[str, dict[str, tuple[MockHttpServer.RequestHandler, dict]]] = {}
+        # Paths of the received requests, in order (reset with the request handlers)
+        self.__requested_paths: list[str] = []
         self.__http_server = ThreadingHTTPServer(("127.0.0.1", 0), self.server_request_handler_factory())
         self.__thread = Thread(target=self.__http_server.serve_forever, daemon=True)
 
@@ -86,8 +88,13 @@ class MockHttpServer:
     # --------------------------
 
     def reset_request_handlers(self) -> None:
-        """Reset all request handlers."""
+        """Reset all request handlers, and the list of received requests."""
         self.__request_handlers.clear()
+        self.__requested_paths.clear()
+
+    def get_requested_paths(self) -> list[str]:
+        """Get the paths of the requests received since the last reset."""
+        return list(self.__requested_paths)
 
     def set_request_handler(
         self,
@@ -113,6 +120,7 @@ class MockHttpServer:
 
     def server_request_handler_factory(self) -> type[BaseHTTPRequestHandler]:
         request_handlers = self.__request_handlers
+        requested_paths = self.__requested_paths
         logger = self.__logger
 
         class ServerRequestHandler(BaseHTTPRequestHandler):
@@ -214,6 +222,7 @@ class MockHttpServer:
                 path = url.path
                 method = self.command
                 config: dict = {}
+                requested_paths.append(path)
 
                 # Find the handler for the requested path and method
                 try:

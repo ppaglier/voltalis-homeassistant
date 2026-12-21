@@ -4,7 +4,7 @@ from typing import cast
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
@@ -24,6 +24,7 @@ from custom_components.voltalis.apps.home_assistant.coordinators.program import 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
     VoltalisConfigEntry,
     VoltalisConfigEntryData,
+    get_default_entry_title,
 )
 from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
 from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
@@ -38,6 +39,7 @@ from custom_components.voltalis.const import (
     CONF_DEFAULT_TEMP,
     CONF_DEFAULT_WATER_HEATER_TEMP,
     CONF_LOG_LEVEL,
+    CONF_SITE_ID,
     DEFAULT_AWAY_TEMP,
     DEFAULT_CLIMATE_MAX_TEMP,
     DEFAULT_CLIMATE_MIN_TEMP,
@@ -50,7 +52,11 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+    VoltalisValidationException,
+)
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_real import DateProviderReal
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
@@ -132,23 +138,43 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
 
+        # Entries created before multi-site support have no site id: the account default site is used once,
+        # then stored in the entry (see __store_legacy_entry_site)
+        site_id: str | None = self.entry.data.get(CONF_SITE_ID)
+
         try:
             await self._voltalis_client.login(
                 username=username,
                 password=password,
+                site_id=site_id,
             )
+            current_site_id = cast(str, self._voltalis_client.storage["site_id"])
+            # Also checks that a stored site is still on the account
+            sites = await self._voltalis_client.check_site(current_site_id)
         except VoltalisAuthenticationException as err:
             # Home Assistant starts the reauth flow for us
             raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
         except (HttpClientException, TimeoutError) as err:
             # Home Assistant retries the setup later
             raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
+        except VoltalisValidationException as err:
+            # The answer may be fixed on the Voltalis side: Home Assistant retries the setup later
+            raise ConfigEntryNotReady("Unexpected answer from the Voltalis API") from err
+        except VoltalisSiteNotFoundException as err:
+            # Retrying cannot help: the user has to remove the entry (or give back access to the site)
+            raise ConfigEntryError(
+                f"{err} Remove this entry, or reconfigure it with an account that manages this site."
+            ) from err
 
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(
             voltalis_home_assistant_module=self,
-            site_id=cast(str, self._voltalis_client.storage["site_id"]),
+            site_id=current_site_id,
+            has_several_sites=len(sites) > 1,
         )
+
+        if site_id is None:
+            self.__store_legacy_entry_site(site_id=self.entry.runtime_data.site_id)
 
         await self.__load_coordinators()
 
@@ -242,6 +268,40 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         if self.energy_statistics_publisher is not None:
             await self.energy_statistics_publisher.async_stop()
             self.energy_statistics_publisher = None
+
+    def __store_legacy_entry_site(self, *, site_id: str) -> None:
+        """
+        Store the site of an entry created before multi-site support, so it stays on this site even if the
+        account default site changes, and give the entry the same unique ID and title as the entries added since.
+        The integration has no update listener, so updating the entry does not reload it.
+        """
+
+        username = self.entry.data["username"]
+        new_unique_id = f"{username}_{site_id}"
+
+        unique_id_taken = any(
+            other.unique_id == new_unique_id
+            for other in self.hass.config_entries.async_entries(DOMAIN, include_ignore=True)
+            if other.entry_id != self.entry.entry_id
+        )
+        if unique_id_taken:
+            # Should not happen (the config flow does not offer a site that is already configured): keep the old
+            # unique ID rather than having two entries with the same one
+            self.logger.warning(
+                "Another Voltalis entry already uses the unique ID of site %s, keeping the current unique ID",
+                site_id,
+            )
+
+        # Rename the entry like the entries added since, unless the user changed its default title (the username)
+        title = get_default_entry_title(username=username, site_id=site_id) if self.entry.title == username else None
+
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_SITE_ID: site_id},
+            unique_id=self.entry.unique_id if unique_id_taken else new_unique_id,
+            title=title or self.entry.title,
+        )
+        self.logger.info("Voltalis entry linked to site %s", site_id)
 
     def cleanup_empty_devices(self) -> None:
         """Cleanup devices with no entities to prevent shadow devices"""
