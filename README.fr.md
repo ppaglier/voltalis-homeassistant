@@ -584,7 +584,7 @@ Définissez l'appareil en mode manuel avec un préset spécifique ou une tempér
 **Paramètres :**
 - `preset_mode` (optionnel) : Le mode préset à appliquer (confort, économie, protection_antigel, aucun)
 - `temperature` (optionnel) : Température cible en Celsius. Si défini, l'appareil utilisera le mode température
-- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
+- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures, décimales acceptées, par ex. `1.5` pour 1 h 30). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
 
 **Exemples :**
 
@@ -636,7 +636,7 @@ Accélérez rapidement le chauffage pour une courte période. Utile pour un chau
 
 **Paramètres :**
 - `temperature` (optionnel) : Température cible pour le mode accélération. Si non spécifié, utilise le mode confort avec une température augmentée
-- `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures). Par défaut, 2 heures
+- `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures, décimales acceptées, par ex. `0.5` pour 30 min). Par défaut, 2 heures
 
 **Exemples :**
 

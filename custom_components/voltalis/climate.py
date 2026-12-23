@@ -14,10 +14,17 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_climate import VoltalisClimate
+from custom_components.voltalis.const import CLIMATE_BOOST_DURATION, CLIMATE_MAX_DURATION
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceTypeEnum
 
 # Limit parallel updates (the DataUpdateCoordinator already centralizes calls)
 PARALLEL_UPDATES = 1
+
+# The upper bound also rejects infinity, which can't be converted to an end date
+DURATION_HOURS_VALIDATOR = probatio.All(
+    probatio.Coerce(float),
+    probatio.Range(min=0, min_included=False, max=CLIMATE_MAX_DURATION),
+)
 
 
 async def async_setup_entry(
@@ -54,7 +61,7 @@ async def async_setup_entry(
             probatio.Required("entity_id"): cv.entity_ids,
             probatio.Optional("preset_mode"): cv.string,
             probatio.Optional("temperature"): probatio.Coerce(float),
-            probatio.Optional("duration_hours"): lambda v: None if v is None else cv.positive_int(v),
+            probatio.Optional("duration_hours"): probatio.Any(None, DURATION_HOURS_VALIDATOR),
         },
         "async_service_set_manual_mode",
     )
@@ -71,7 +78,7 @@ async def async_setup_entry(
         "set_quick_boost",
         {
             probatio.Required("entity_id"): cv.entity_ids,
-            probatio.Optional("duration_hours", default=2): probatio.Coerce(float),
+            probatio.Optional("duration_hours", default=CLIMATE_BOOST_DURATION): DURATION_HOURS_VALIDATOR,
             probatio.Optional("temperature"): probatio.Coerce(float),
         },
         "async_service_set_quick_boost",

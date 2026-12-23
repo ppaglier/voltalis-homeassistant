@@ -54,6 +54,54 @@ async def test_set_device_temperature_sets_manual_mode_with_duration(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "duration_hours,expected_minutes",
+    [
+        (1.5, 90),
+        (0.25, 15),
+        (0.33, 20),  # 19.8 minutes
+        (1.1, 66),
+        (0.001, 1),  # Never ends immediately
+    ],
+)
+async def test_set_device_temperature_rounds_fractional_duration_to_the_minute(
+    fixture: DeviceManagementFixture,
+    duration_hours: float,
+    expected_minutes: int,
+) -> None:
+    """Test a fractional duration ends on a whole minute, at least one minute later."""
+
+    # Given
+    fixture.given_now(datetime(2024, 1, 2, 10, 0, 42))
+    device = DeviceBuilder().with_id(1).build()
+    manual_setting_builder = ManualSettingBuilder().with_id(1).with_id_appliance(device.id)
+    manual_setting = manual_setting_builder.build()
+    fixture.given_manual_settings([manual_setting])
+
+    # When
+    await fixture.set_device_temperature_handler.handle(
+        SetDeviceTemperatureCommand(
+            device=DeviceDto.from_device(device, manual_setting),
+            temperature=22.5,
+            mode=DeviceModeEnum.TEMPERATURE,
+            duration_hours=duration_hours,
+        )
+    )
+
+    # Then
+    expected = (
+        manual_setting_builder.with_enabled(True)
+        .with_until_further_notice(False)
+        .with_is_on(True)
+        .with_mode(DeviceModeEnum.TEMPERATURE)
+        .with_end_date(datetime(2024, 1, 2, 10, 0) + timedelta(minutes=expected_minutes))
+        .with_temperature_target(22.5)
+        .build()
+    )
+    fixture.then_manual_settings_should_be({expected.id: expected})
+
+
+@pytest.mark.unit
 async def test_set_device_temperature_using_target_temperature_from_programming(
     fixture: DeviceManagementFixture,
 ) -> None:

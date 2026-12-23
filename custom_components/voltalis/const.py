@@ -15,6 +15,7 @@ CLIMATE_UNIT = UnitOfTemperature.CELSIUS
 CLIMATE_TEMP_STEP = 0.5
 CLIMATE_BOOST_TEMP_INCREASE = 2.0
 CLIMATE_BOOST_DURATION = 2.0  # in hours
+CLIMATE_MAX_DURATION = 10 * 365 * 24  # in hours, longest duration accepted by the service actions
 
 CONF_SITE_ID = "site_id"
 

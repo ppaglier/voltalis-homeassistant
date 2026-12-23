@@ -1,6 +1,6 @@
 [project]
 name = "voltalis-homeassistant"
-version = "0.7.0-rc.2"
+version = "0.7.0-rc.3"
 description = "Voltalis integration in Home Assistant"
 authors = [{ name = "Pierre-Louis Pagliero" }]
 license = "MIT"
