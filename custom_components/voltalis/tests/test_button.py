@@ -1,15 +1,18 @@
 """E2E tests for the Voltalis button platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import timedelta
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.button.const import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button.const import SERVICE_PRESS
-from homeassistant.const import STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 
@@ -29,7 +32,7 @@ def _get_remaining_time(fixture: HomeAssistantFixture) -> timedelta:
 
 @pytest.mark.e2e
 async def test_button_stops_load_shedding_once_per_cooldown(fixture: HomeAssistantFixture) -> None:
-    """A second press is refused and sends nothing to Voltalis. The sensor gives the date of the next one."""
+    """The button is then unavailable, and sends nothing to Voltalis. The sensor gives the date of the next press."""
 
     assert fixture.get_entity_state(SENSOR).state == STATE_UNKNOWN
 
@@ -38,10 +41,42 @@ async def test_button_stops_load_shedding_once_per_cooldown(fixture: HomeAssista
     assert _get_stop_count(fixture) == 1
     assert timedelta(hours=11, minutes=59) < _get_remaining_time(fixture) <= timedelta(hours=12)
 
-    with pytest.raises(ServiceValidationError) as error:
-        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
 
-    assert error.value.translation_key == "stop_load_shedding_too_early"
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert _get_stop_count(fixture) == 1
+
+
+@pytest.mark.e2e
+async def test_button_is_enabled_again_after_the_cooldown(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """The button becomes available on time, on its own."""
+
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+
+    freezer.tick(timedelta(hours=12, seconds=1))
+    async_fire_time_changed(fixture.hass)
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state(BUTTON).state != STATE_UNAVAILABLE
+
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert _get_stop_count(fixture) == 2
+
+
+@pytest.mark.e2e
+async def test_simultaneous_presses_stop_once(fixture: HomeAssistantFixture) -> None:
+    """Presses sent before the button becomes unavailable are refused, except the first one."""
+
+    results = await asyncio.gather(
+        *(fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON) for _ in range(2)),
+        return_exceptions=True,
+    )
+
+    errors = [result for result in results if result is not None]
+    assert len(errors) == 1
+    assert isinstance(errors[0], ServiceValidationError)
+    assert errors[0].translation_key == "stop_load_shedding_too_early"
     assert _get_stop_count(fixture) == 1
 
 
@@ -56,8 +91,8 @@ async def test_cooldown_survives_a_reload(fixture: HomeAssistantFixture) -> None
     await fixture.hass.async_block_till_done(True)
 
     assert fixture.get_entity_state(SENSOR).state == available_at
-    with pytest.raises(ServiceValidationError):
-        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
     assert _get_stop_count(fixture) == 1
 
 
@@ -73,8 +108,8 @@ async def test_button_failure(fixture: HomeAssistantFixture) -> None:
     assert error.value.translation_key == "stop_load_shedding_failed"
     assert timedelta(minutes=4) < _get_remaining_time(fixture) <= timedelta(minutes=5)
 
-    with pytest.raises(ServiceValidationError):
-        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
     assert _get_stop_count(fixture) == 1
 
 

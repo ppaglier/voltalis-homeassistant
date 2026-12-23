@@ -505,11 +505,9 @@ The integration also provides sensors related to your energy contract:
   - **Type**: Button
   - **Description**: Stops the load shedding ("délestage" or "modulation") in progress on the whole site, like the "Annuler une modulation en cours" button of MyVoltalis
   - **Pause duration: 6 hours.** According to the Voltalis user manual, your home is not modulated for the next 6 hours. Load shedding then resumes on its own.
-  - **Limit: once every 12 hours.** A press that comes too early is refused, sends nothing to Voltalis, and shows the date of the next possible press. This date is also given by the `sensor.voltalis_load_shedding_pause_available_from` sensor. If Voltalis cannot be reached, you can try again after 5 minutes.
+  - **Limit: once every 12 hours.** After a press, the button is greyed out ("Unavailable") for 12 hours, then enabled again on its own. An automation that presses it in the meantime does nothing. The `sensor.voltalis_load_shedding_pause_available_from` sensor gives the date of the next possible press. If Voltalis cannot be reached, you can try again after 5 minutes.
   - **Why this limit**: load shedding is the purpose of the Voltalis service. Its [terms of use](https://voltalis.com/cgu) (in French) let you interrupt it at any time, but ask for a reasonable use, and an abusive use can lead to the termination of your contract. Do not automate this button to avoid every load shedding.
-  - **Notes**:
-    - Voltalis does not tell whether a load shedding is in progress: the button is always shown.
-    - Home Assistant shows the date of the last press as the state of the button, even when the press was refused.
+  - **Note**: Voltalis does not tell whether a load shedding is in progress, so the button is also available when there is none.
 </details>
 
 ## Energy Dashboard

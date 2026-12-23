@@ -167,7 +167,8 @@ Entities read from their coordinator and write through a handler, then ask the c
 `StopModulationHandler` applies the rules of `lib/domain/load_shedding/stop_modulation_rules.py`: one stop every 12 hours,
 or 5 minutes after a failure. `StopModulationManager` keeps the date of the next allowed stop, shared by the button and
 the timestamp sensor. It writes it at once in Home Assistant's storage (`voltalis.{site_id}.stop_modulation`), so that a
-restart, a reload or adding the entry again does not give an extra stop.
+restart, a reload or adding the entry again does not give an extra stop. The button is unavailable until that date, and a
+timer enables it again.
 
 **Temporary, for issue 97:** at debug level, `VoltalisProviderVoltalisApi.stop_modulation` first logs the raw answers of
 `LOAD_SHEDDING_CAPTURE_ROUTES`, one request at a time, then sends the stop. The HTTP client logs nothing. Remove the

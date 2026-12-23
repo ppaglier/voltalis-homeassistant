@@ -495,11 +495,9 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Bouton
   - **Description** : Arrête le délestage (ou « modulation ») en cours sur tout le site, comme le bouton « Annuler une modulation en cours » de MyVoltalis
   - **Durée de la suspension : 6 heures.** D'après la notice de Voltalis, votre logement n'est plus modulé pendant les 6 heures suivantes. Le délestage reprend ensuite de lui-même.
-  - **Limite : une fois toutes les 12 heures.** Un appui trop tôt est refusé, n'envoie rien à Voltalis et affiche la date du prochain appui possible. Cette date est aussi donnée par le capteur `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de`. Si Voltalis est injoignable, vous pouvez réessayer après 5 minutes.
+  - **Limite : une fois toutes les 12 heures.** Après un appui, le bouton est grisé (« Indisponible ») pendant 12 heures, puis se réactive tout seul. Une automatisation qui l'utilise entre-temps n'a aucun effet. Le capteur `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de` donne la date du prochain appui possible. Si Voltalis est injoignable, vous pouvez réessayer après 5 minutes.
   - **Pourquoi cette limite** : le délestage est la raison d'être du service Voltalis. Ses [conditions d'utilisation](https://voltalis.com/cgu) vous permettent de l'interrompre à tout moment, mais demandent un usage raisonnable, et un usage abusif peut mener à la résiliation de votre contrat. N'automatisez pas ce bouton pour éviter tous les délestages.
-  - **Remarques** :
-    - Voltalis n'indique pas si un délestage est en cours : le bouton est toujours affiché.
-    - Home Assistant affiche la date du dernier appui comme état du bouton, même si l'appui a été refusé.
+  - **Remarque** : Voltalis n'indique pas si un délestage est en cours, donc le bouton est aussi disponible quand il n'y en a pas.
 </details>
 
 ## Tableau de bord Énergie
