@@ -20,7 +20,7 @@ library and Home Assistant specific coordinators and entities.
 
 - **Entry point**: `custom_components/voltalis/__init__.py`
 - **Config flow and options**: `custom_components/voltalis/config_flow.py`
-- **Platforms**: climate, sensor, select, switch, water_heater
+- **Platforms**: climate, sensor, select, switch, water_heater, button
 - **Coordinators**: centralize polling and error handling under `custom_components/voltalis/apps/home_assistant/coordinators`
 
 ### Library layer (DDD-style)

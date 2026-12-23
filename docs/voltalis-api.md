@@ -34,6 +34,24 @@ Base URL: `https://api.myvoltalis.com`. Auth: `Bearer` token.
 | `GET` | `/api/site/{site_id}/programming/program` | User programs |
 | `PUT` | `/api/site/{site_id}/quicksettings/{id}/enable` | Enable or disable a quick setting |
 | `PUT` | `/api/site/{site_id}/programming/program/{id}` | Enable or disable a user program |
+| `POST` | `/api/site/{site_id}/consumption/stopmodulation` | Stop the load shedding (no body) |
+
+### Load shedding
+
+Voltalis calls it "modulation" or "effacement". According to the
+[user manual](https://www.voltalis.com/notice-voltalis), the home is not modulated for 6 hours after a stop. This was
+not checked during a real load shedding.
+
+No known field tells that a load shedding is in progress: MyVoltalis always shows its stop button. Candidates, with the
+values seen on one site **without** load shedding (all its appliances were off), to compare with the captures of issue 97:
+
+| Route | Field | Value |
+|---|---|---|
+| `consumption/welcome` | `systemStatus` | `true` |
+| `consumption/welcome` | `messageTitle`, `messageText` | `welcome.message.title`, `welcome.message.content` |
+| `managed-appliance` | `heatingLevel` | `2` on every appliance |
+| `consumption/realtime?mode=TEN_SECONDS` | `totalConsumptionInWh` | `0`. MyVoltalis first sends `POST consumption/realtime`; whether it is required is unknown |
+| `autodiag` | `status`, `consumptionStatus` | `OK` |
 
 When an endpoint changes, update all of these together:
 

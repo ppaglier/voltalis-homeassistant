@@ -178,6 +178,7 @@ class HomeAssistantFixture(BaseFixture[None]):
         self.init_manual_settings()
         self.init_energy_contracts()
         self.init_programs()
+        self.voltalis_server.given_stop_modulation()
 
     def init_devices(self) -> None:
         """Set up devices in the mock server."""

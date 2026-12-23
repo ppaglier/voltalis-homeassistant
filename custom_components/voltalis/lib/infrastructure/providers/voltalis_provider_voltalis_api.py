@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import date
 from typing import cast
@@ -56,6 +57,24 @@ from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_su
 
 class VoltalisProviderVoltalisApi(VoltalisProvider):
     """Provider for Voltalis data access using the Voltalis API client."""
+
+    # Temporary (issue 97): routes logged at debug level before a load shedding is stopped, to find which field
+    # tells that a load shedding is in progress. Never add programming/reset here: it is a GET, but
+    # its name says it resets the programming.
+    LOAD_SHEDDING_CAPTURE_ROUTES: tuple[tuple[str, dict[str, str] | None], ...] = (
+        ("/api/site/{site_id}/consumption/welcome", None),
+        ("/api/site/{site_id}/managed-appliance", None),
+        ("/api/site/{site_id}/consumption/realtime", {"mode": "TEN_SECONDS", "numPoints": "10"}),
+        ("/api/site/{site_id}/consumption/realtime", {"mode": "TEN_MINUTES", "numPoints": "10"}),
+        ("/api/site/{site_id}/manualsetting", None),
+        ("/api/site/{site_id}/programming/state", None),
+        ("/api/site/{site_id}/autodiag", None),
+        ("/api/site/{site_id}/energymanager", None),
+        ("/api/site/{site_id}/notification", None),
+    )
+    # In seconds. The requests are sent one by one, with a pause, to stay away from the Voltalis rate limit
+    LOAD_SHEDDING_CAPTURE_PAUSE = 1.0
+    LOAD_SHEDDING_CAPTURE_TIMEOUT = 60.0
 
     def __init__(self, *, http_client: HttpClient) -> None:
         self._client = http_client
@@ -298,3 +317,49 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
             raise VoltalisConnectionException("Error connecting to Voltalis API to toggle program") from err
 
         self.__logger.info("Program %s updated to %s", program.id, program.enabled)
+
+    async def stop_modulation(self) -> None:
+        is_debug = self.__logger.isEnabledFor(logging.DEBUG)
+        if is_debug:
+            # The whole capture must be done before the stop: the load shedding state is lost afterwards
+            await self.__log_load_shedding_capture()
+
+        response: HttpClientResponse[object]
+        try:
+            response = await self._client.send_request(
+                url="/api/site/{site_id}/consumption/stopmodulation",
+                method="POST",
+            )
+        except (HttpClientException, TimeoutError) as err:
+            raise VoltalisConnectionException("Error connecting to Voltalis API to stop the load shedding") from err
+
+        if is_debug:
+            self.__logger.debug(
+                "Load shedding capture - stopmodulation: HTTP %s %s", response.status, json.dumps(response.data)
+            )
+        self.__logger.info("Load shedding stopped")
+
+    async def __log_load_shedding_capture(self) -> None:
+        """Log the raw answers of the API. A failed request is logged too, and never prevents the stop."""
+
+        self.__logger.debug("Load shedding capture - start")
+        for route, query_params in self.LOAD_SHEDDING_CAPTURE_ROUTES:
+            name = f"{route} {query_params}" if query_params else route
+            try:
+                async with asyncio.timeout(self.LOAD_SHEDDING_CAPTURE_TIMEOUT):
+                    response: HttpClientResponse[object] = await self._client.send_request(
+                        url=route,
+                        method="GET",
+                        query_params=query_params,
+                    )
+                self.__logger.debug("Load shedding capture - %s: %s", name, json.dumps(response.data))
+            except Exception as err:
+                status = err.response.status if isinstance(err, HttpClientException) and err.response else None
+                self.__logger.debug(
+                    "Load shedding capture - %s: failed (%s, HTTP %s)", name, type(err).__name__, status
+                )
+                if status == 429:
+                    self.__logger.debug("Load shedding capture - interrupted by the Voltalis rate limit")
+                    break
+            await asyncio.sleep(self.LOAD_SHEDDING_CAPTURE_PAUSE)
+        self.__logger.debug("Load shedding capture - end")

@@ -25,6 +25,7 @@ class VoltalisProviderStub(VoltalisProvider):
         self._manual_settings: dict[int, ManualSetting] = {}
         self._energy_contracts: dict[int, EnergyContract] = {}
         self._programs: dict[int, Program] = {}
+        self._stop_modulation_count = 0
 
     def set_devices(self, devices: list[Device]) -> None:
         self._devices = {device.id: device for device in devices}
@@ -87,3 +88,6 @@ class VoltalisProviderStub(VoltalisProvider):
 
     async def toggle_program(self, program: Program) -> None:
         self._programs[program.id].enabled = program.enabled
+
+    async def stop_modulation(self) -> None:
+        self._stop_modulation_count += 1

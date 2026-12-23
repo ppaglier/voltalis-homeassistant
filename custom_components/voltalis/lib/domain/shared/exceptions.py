@@ -1,3 +1,6 @@
+from datetime import datetime
+
+
 class VoltalisException(Exception):
     """Base Exception for the integration exception"""
 
@@ -16,3 +19,15 @@ class VoltalisValidationException(VoltalisException):
 
 class VoltalisSiteNotFoundException(VoltalisException):
     """Exception that will be thrown when the account has no site, or no longer has the configured site"""
+
+
+class VoltalisStopModulationException(VoltalisException):
+    """Exception that will be thrown when the load shedding was not stopped, with the date of the next allowed try"""
+
+    def __init__(self, message: str, *, available_at: datetime) -> None:
+        super().__init__(message)
+        self.available_at = available_at
+
+
+class VoltalisStopModulationCooldownException(VoltalisStopModulationException):
+    """Exception that will be thrown when stopping the load shedding is asked again too early"""

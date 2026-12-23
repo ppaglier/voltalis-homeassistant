@@ -68,3 +68,8 @@ class VoltalisProvider(ABC):
             program: The program to enable or disable
         """
         ...
+
+    @abstractmethod
+    async def stop_modulation(self) -> None:
+        """Stop the load shedding (called "modulation" by Voltalis) of the whole site"""
+        ...

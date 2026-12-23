@@ -170,6 +170,9 @@
           "peak": "Heures pleines",
           "off-peak": "Heures creuses"
         }
+      },
+      "system_stop_load_shedding_available_at": {
+        "name": "Suspension du délestage disponible à partir de"
       }
     },
     "select": {
@@ -209,6 +212,11 @@
           "auto": "Auto"
         }
       }
+    },
+    "button": {
+      "system_stop_load_shedding": {
+        "name": "Suspendre le délestage (6 h)"
+      }
     }
   },
   "exceptions": {
@@ -217,6 +225,12 @@
     },
     "statistics_backfill": {
       "message": "Voltalis récupère les statistiques historiques en arrière-plan, sur une période pouvant aller jusqu'à un an. Cette notification sera supprimée à la fin de la synchronisation."
+    },
+    "stop_load_shedding_too_early": {
+      "message": "Le délestage a déjà été suspendu récemment. Vous pourrez le suspendre à nouveau à partir du {available_at}."
+    },
+    "stop_load_shedding_failed": {
+      "message": "Voltalis n'a pas suspendu le délestage. Vous pourrez réessayer à partir du {available_at}."
     }
   },
   "services": {

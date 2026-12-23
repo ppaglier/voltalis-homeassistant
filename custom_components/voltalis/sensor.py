@@ -44,6 +44,9 @@ from custom_components.voltalis.apps.home_assistant.entities.system_entities.ene
 from custom_components.voltalis.apps.home_assistant.entities.system_entities.live_power_sensor import (
     VoltalisSystemLivePowerSensor,
 )
+from custom_components.voltalis.apps.home_assistant.entities.system_entities.stop_load_shedding_available_at_sensor import (  # noqa: E501
+    VoltalisSystemStopLoadSheddingAvailableAtSensor,
+)
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 # Limit parallel updates (the DataUpdateCoordinator already centralizes calls)
@@ -80,6 +83,7 @@ async def async_setup_entry(
     system_sensors: list[VoltalisSystemEntity] = []
     system_sensors.append(VoltalisSystemLivePowerSensor(entry))
     system_sensors.append(VoltalisSystemEnergyDailySensor(entry, None))
+    system_sensors.append(VoltalisSystemStopLoadSheddingAvailableAtSensor(entry))
     if current_contract and current_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK:
         system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "peak"))
         system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "off-peak"))

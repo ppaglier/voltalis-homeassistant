@@ -140,6 +140,11 @@ class MockVoltalisServer:
             if path.startswith("/api/site/") and len(path.split("/")) > 3
         }
 
+    def get_requested_paths(self) -> list[str]:
+        """Get the paths of the requests received since the last reset, in order."""
+
+        return self.__voltalis_api.get_requested_paths()
+
     def given_account_payload(self, data: dict) -> None:
         """Replace the answer of /api/account/me, for example with an invalid payload. Call after given_login_ok."""
 
@@ -498,4 +503,18 @@ class MockVoltalisServer:
                 handle=put_handler_from_endpoint(quick_setting=True),
                 with_body=True,
             ),
+        )
+
+    def given_stop_modulation(self, *, status_code: int = 200) -> None:
+        """Set the answer to a load shedding stop."""
+
+        async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
+            if status_code == 200:
+                await self.__voltalis_provider.stop_modulation()
+            return MockHttpServer.StubResponse(status_code=status_code)
+
+        self.__voltalis_api.set_request_handler(
+            url="/api/site/{site_id}/consumption/stopmodulation",
+            method="POST",
+            new_request_handler=MockHttpServer.RequestHandler(handle=request_handler),
         )
