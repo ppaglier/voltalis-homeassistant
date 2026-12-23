@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
 
+import probatio
 import pytest
 from homeassistant.components.climate.const import (
     ATTR_HVAC_MODE,
@@ -422,6 +423,91 @@ async def test_climate_has_service_set_manual_mode_with_preset(fixture: HomeAssi
         .build()
     )
     fixture.compare_data(coordinator.data[1].manual_setting, expected_manual_setting)
+
+
+@pytest.mark.e2e
+async def test_climate_set_manual_mode_accepts_fractional_duration(fixture: HomeAssistantFixture) -> None:
+    """Test that set_manual_mode keeps a fractional duration (1.5 h ends 90 minutes later)."""
+
+    entity_id = "climate.heater_1"
+    duration_hours = 1.5
+
+    await fixture.async_call_service(
+        DOMAIN,
+        "set_manual_mode",
+        entity_id,
+        {"duration_hours": duration_hours, "preset_mode": DeviceCurrentPresetEnum.COMFORT.value},
+    )
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+
+    expected_manual_setting = (
+        ManualSettingBuilder()
+        .with_id(1)
+        .with_id_appliance(1)
+        .with_is_on(True)
+        .with_enabled(True)
+        .with_mode(DeviceModeEnum.COMFORT)
+        .with_temperature_target(21.0)
+        .with_until_further_notice(False)
+        .with_end_date(datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=90))
+        .build()
+    )
+    fixture.compare_data(coordinator.data[1].manual_setting, expected_manual_setting)
+
+
+@pytest.mark.e2e
+async def test_climate_set_quick_boost_keeps_half_hour(fixture: HomeAssistantFixture) -> None:
+    """Test that a 0.5 h quick boost lasts 30 minutes instead of being truncated to 0 h."""
+
+    entity_id = "climate.heater_1"
+    temperature = 22.0
+
+    await fixture.async_call_service(
+        DOMAIN,
+        "set_quick_boost",
+        entity_id,
+        {"duration_hours": 0.5, "temperature": temperature},
+    )
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+
+    expected_manual_setting = (
+        ManualSettingBuilder()
+        .with_id(1)
+        .with_id_appliance(1)
+        .with_is_on(True)
+        .with_enabled(True)
+        .with_mode(DeviceModeEnum.TEMPERATURE)
+        .with_temperature_target(temperature)
+        .with_until_further_notice(False)
+        .with_end_date(datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=30))
+        .build()
+    )
+    fixture.compare_data(coordinator.data[1].manual_setting, expected_manual_setting)
+
+
+@pytest.mark.e2e
+async def test_climate_services_reject_invalid_duration(fixture: HomeAssistantFixture) -> None:
+    """Test that durations that can't give an end date in the future are rejected before reaching Voltalis."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    manual_setting = coordinator.data[1].manual_setting
+
+    for service_id in ("set_manual_mode", "set_quick_boost"):
+        for duration_hours in (0, -1, "nan", "inf", 1e12, "abc"):
+            with pytest.raises(probatio.Invalid):
+                await fixture.async_call_service(
+                    DOMAIN,
+                    service_id,
+                    "climate.heater_1",
+                    {"duration_hours": duration_hours, "temperature": 22.0},
+                )
+
+    await fixture.async_refresh_coordinator(coordinator)
+    fixture.compare_data(coordinator.data[1].manual_setting, manual_setting)
 
 
 @pytest.mark.e2e
