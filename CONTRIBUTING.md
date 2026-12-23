@@ -270,6 +270,8 @@ PR that brings the change, or in a `release/0.X.Y` branch when the release has n
 1. Open the PR into `dev`, never directly into `main`.
 2. Wait for the five required checks: `test`, `lint`, `check-version-bump`, `validate-hacs` and `validate-hassfest`.
    On a PR from a first-time contributor, a maintainer must approve the workflows after **each** push.
+   A documentation-only PR stays blocked: `test` and `lint` do not run on it, and `check-version-bump` fails without a
+   new version. A maintainer has to bypass the checks to merge it.
 3. Squash-merge into `dev`. The squash commit follows the [commit message](#commit-messages) rules and credits the
    authors with `Co-authored-by`.
 4. **Stable release only**: open a PR from `dev` to `main`, and merge it with a merge commit once the checks pass.
