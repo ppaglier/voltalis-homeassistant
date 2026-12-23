@@ -37,6 +37,52 @@ custom_components/voltalis/
 
 `domain/` and `application/` are split by business area: `devices_management`, `energy_contracts` and `programs_management`. Tests sit next to the code they cover, in a `tests/` folder. Home Assistant end-to-end tests are in `custom_components/voltalis/tests/`.
 
+## Where this architecture comes from
+
+The code combines several known patterns. Each one is applied only as far as it helps an integration of this size.
+
+| Pattern | What we take from it | What we leave out |
+|---|---|---|
+| [Domain-Driven Design](https://www.domainlanguage.com/ddd/) (Eric Evans) | Code split by business area, Voltalis vocabulary in the names, rules in the domain, domain services such as `ClimateManagementService` | Aggregates, repositories, domain events |
+| [Hexagonal architecture](https://alistair.cockburn.us/hexagonal-architecture/), or ports and adapters (Alistair Cockburn) | The domain declares interfaces (ports), the outside implements them (adapters) | Interfaces on the calling side: Home Assistant calls the handlers directly |
+| [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html) (Robert C. Martin) | Dependencies point inwards, one class per use case | Separate input and output models at every boundary |
+| [CQRS](https://martinfowler.com/bliki/CQRS.html) (Greg Young) | Reads and writes are separate handlers, with `Query` and `Command` objects | Separate read and write models, message bus, event sourcing |
+
+**Domain-Driven Design** gives the three layers (`domain`, `application`, `infrastructure`) and the business areas:
+`devices_management`, `energy_contracts` and `programs_management`. The vocabulary is described in
+[voltalis-api.md](voltalis-api.md).
+
+**Hexagonal architecture** explains who implements what:
+
+| Role | In this repository |
+|---|---|
+| Ports | `VoltalisProvider`, `HttpClient`, `DateProvider`, in `lib/domain/shared/providers/` |
+| Adapters called by the library | `VoltalisProviderVoltalisApi`, `HttpClientAiohttp` (extended by `VoltalisClientAiohttp`), `DateProviderReal`, in `lib/infrastructure/` |
+| Adapters used by the tests | `VoltalisProviderStub`, `VoltalisClientStub`, `DateProviderStub` |
+| Adapter that calls the library | `apps/home_assistant/` and the platform files |
+
+**The dependency rule** comes from Clean Architecture:
+
+- `domain/` imports neither `application/` nor `infrastructure/`;
+- `application/` imports `domain/`, never `infrastructure/`;
+- nothing in `lib/` imports Home Assistant. Only this last rule is checked by the linter (`TID251`): the first two
+  rely on code review.
+
+**CQRS** is used in a light form. A handler either reads (`Get…Handler`) or writes (`Set…Handler`, `TurnOff…Handler`,
+`DisableManualModeHandler`), never both. Most handlers that need input receive a `Query` or a `Command`;
+`SetProgramHandler` and `GetDevicesDailyEnergyHandler` take plain parameters instead. Both sides share the same models
+and the same `VoltalisProvider`.
+
+Three other choices complete the picture:
+
+- **Dependency injection by hand.** Constructors receive the ports they need, without a framework.
+  `VoltalisHomeAssistantModule` creates the adapters and `VoltalisModule` creates the handlers.
+- **Builders and stubs for the tests**, so a test only states the values it cares about.
+- **Coordinators and entities** follow the
+  [Home Assistant conventions](https://developers.home-assistant.io/docs/integration_fetching_data/), not the patterns
+  above. They stay thin and delegate to the handlers. They do read domain models and enums directly: another set of
+  models would add code without protecting anything.
+
 ## The library (`lib/`)
 
 **Domain.** The domain holds the Pydantic models (`Device`, `ManualSetting`, `EnergyContract`, `EnergyRecord`, `Program`…), the enums and the exceptions (`VoltalisAuthenticationException`, `VoltalisConnectionException`, `VoltalisValidationException`). It also defines three interfaces:

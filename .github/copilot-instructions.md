@@ -9,7 +9,8 @@ library and Home Assistant specific coordinators and entities.
 ## Documentation map
 
 - `DEV_GUIDE.md`: setup, commands, where code goes, PR checklist
-- `docs/architecture.md`: layers, coordinators, entities, unique-ID migrations
+- `CONTRIBUTING.md`: code style, tests, commits, **release workflow**
+- `docs/architecture.md`: patterns behind the code, layers, coordinators, entities, unique-ID migrations
 - `docs/energy-statistics.md`: Recorder external statistics, catch-up and history import
 - `docs/voltalis-api.md`: Voltalis vocabulary and endpoints
 
@@ -63,6 +64,13 @@ docker compose up        # Start Home Assistant
 3. **Tests markers** - Tests are separated by pytest markers: `unit`, `integration`, `e2e`. Every test must have at least one of these tags.
 4. **Error handling** - Use Voltalis exceptions and surface actionable errors in coordinators.
 5. **Types everywhere** - No untyped defs; keep mypy strict.
+
+## Releases
+
+- Follow the [release workflow](../CONTRIBUTING.md#release-workflow) step by step, and write the notes from the
+  [release template](release_template.md). Read both before acting: do not infer the process from previous releases.
+- Merge, publish or bypass a branch rule only when a maintainer asks for it.
+- If the documentation does not match what GitHub requires, say so and fix the documentation.
 
 ## Security and Privacy
 
