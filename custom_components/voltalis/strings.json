@@ -170,6 +170,9 @@
           "peak": "Peak",
           "off-peak": "Off-Peak"
         }
+      },
+      "system_stop_load_shedding_available_at": {
+        "name": "Load shedding pause available from"
       }
     },
     "select": {
@@ -209,6 +212,11 @@
           "auto": "Auto"
         }
       }
+    },
+    "button": {
+      "system_stop_load_shedding": {
+        "name": "Pause load shedding (6 h)"
+      }
     }
   },
   "exceptions": {
@@ -217,6 +225,12 @@
     },
     "statistics_backfill": {
       "message": "Voltalis is retrieving historical statistics in the background, for up to one year. This notification will be removed when synchronization is complete."
+    },
+    "stop_load_shedding_too_early": {
+      "message": "The load shedding was already paused recently. You can pause it again from {available_at}."
+    },
+    "stop_load_shedding_failed": {
+      "message": "Voltalis did not pause the load shedding. You can try again from {available_at}."
     }
   },
   "services": {

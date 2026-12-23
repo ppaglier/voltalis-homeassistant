@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime
 from typing import AsyncGenerator, TypeAlias
 
@@ -524,6 +525,125 @@ async def test_api_provider_raises_connection_exception_on_update_error(
             await provider.toggle_program(ProgramBuilder().with_id(1).with_type(ProgramTypeEnum.USER).build())
         else:
             await getattr(provider, target_method)()
+
+
+PROVIDER_LOGGER = "custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api"
+
+
+class LoadSheddingClient:
+    """Record the requests of a load shedding stop, and answer to them."""
+
+    def __init__(self, errors: dict[str, Exception] | None = None) -> None:
+        self.requests: list[tuple[str, str]] = []
+        self.errors = errors or {}
+
+    async def send_request(self, *, url: str, method: str, **kwargs: object) -> HttpClientResponse[object]:
+        self.requests.append((method, url.removeprefix("/api/site/{site_id}/")))
+        for route, error in self.errors.items():
+            if url.endswith(route):
+                raise error
+        return HttpClientResponse(data={"route": url, "systemStatus": True}, status=200, url="")
+
+
+def _http_error(status: int) -> HttpClientException[object]:
+    response: HttpClientResponse[object] = HttpClientResponse(data=None, status=status, url="")
+    return HttpClientException(message="boom", request={}, response=response)
+
+
+STOP_REQUEST = ("POST", "consumption/stopmodulation")
+
+
+@pytest.fixture
+def load_shedding_provider(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> VoltalisProviderVoltalisApi:
+    provider = _require_api_provider(fixture)
+    monkeypatch.setattr(provider, "LOAD_SHEDDING_CAPTURE_PAUSE", 0)
+    return provider
+
+
+@pytest.mark.integration
+async def test_stop_modulation_request(fixture: "VoltalisProviderFixture") -> None:
+    """The stop is a POST request on the site."""
+
+    if isinstance(fixture.provider, VoltalisProviderVoltalisApi):
+        fixture.voltalis_server.given_stop_modulation()
+    await fixture.provider.stop_modulation()
+
+
+@pytest.mark.integration
+async def test_stop_modulation_logs_nothing_without_debug(
+    load_shedding_provider: VoltalisProviderVoltalisApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Without the debug level, only the stop is sent."""
+
+    client = LoadSheddingClient()
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+    caplog.set_level(logging.INFO, logger=PROVIDER_LOGGER)
+
+    await load_shedding_provider.stop_modulation()
+
+    assert client.requests == [STOP_REQUEST]
+    assert "capture" not in caplog.text
+
+
+@pytest.mark.integration
+async def test_stop_modulation_captures_everything_before_the_stop(
+    load_shedding_provider: VoltalisProviderVoltalisApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With the debug level, every raw answer is logged before the stop. A failed route does not prevent it."""
+
+    client = LoadSheddingClient({"managed-appliance": _http_error(500), "autodiag": TimeoutError()})
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
+
+    await load_shedding_provider.stop_modulation()
+
+    captured = client.requests[:-1]
+    assert client.requests[-1] == STOP_REQUEST
+    assert len(captured) == len(VoltalisProviderVoltalisApi.LOAD_SHEDDING_CAPTURE_ROUTES)
+    assert {method for method, _ in captured} == {"GET"}
+    assert not any("reset" in route for _, route in captured)
+    assert (
+        'consumption/welcome: {"route": "/api/site/{site_id}/consumption/welcome", "systemStatus": true}' in caplog.text
+    )
+    assert "managed-appliance: failed (HttpClientException, HTTP 500)" in caplog.text
+    assert "autodiag: failed (TimeoutError, HTTP None)" in caplog.text
+    assert "stopmodulation: HTTP 200" in caplog.text
+
+
+@pytest.mark.integration
+async def test_stop_modulation_capture_respects_the_rate_limit(
+    load_shedding_provider: VoltalisProviderVoltalisApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The capture ends at the first HTTP 429, then the stop is sent once."""
+
+    client = LoadSheddingClient({"managed-appliance": _http_error(429)})
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
+
+    await load_shedding_provider.stop_modulation()
+
+    assert client.requests == [("GET", "consumption/welcome"), ("GET", "managed-appliance"), STOP_REQUEST]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("error", [_http_error(503), TimeoutError()])
+async def test_stop_modulation_failure(
+    load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """A failed stop is a connection error, timeouts included."""
+
+    monkeypatch.setattr(load_shedding_provider, "_client", LoadSheddingClient({"stopmodulation": error}))
+
+    with pytest.raises(VoltalisConnectionException):
+        await load_shedding_provider.stop_modulation()
 
 
 class VoltalisProviderFixture(BaseFixture):

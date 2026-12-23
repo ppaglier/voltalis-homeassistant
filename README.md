@@ -67,6 +67,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - **Device Preset Selector**: Quickly change individual device mode (Auto, Comfort, Eco, Frost Protection, Temperature, On, Off)
 - **Program Selector**: Select global programs that apply to all devices (No Program, Long Leave, Short Leave, Boost)
 - **Device Switch**: Turn devices on (in Comfort mode) or off
+- **Load Shedding Pause**: Stop a Voltalis load shedding for 6 hours, at most once every 12 hours
 
 ## Installation
 
@@ -357,6 +358,14 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
+<details>
+  <summary>Load Shedding Pause Available From Sensor</summary>
+
+  - **Entity ID**: `sensor.voltalis_load_shedding_pause_available_from`
+  - **Type**: Date and time sensor
+  - **Description**: Date from which the [load shedding pause button](#button-entities) can be used again. The button is available if this date is in the past, or if the state is "Unknown" (the button was never used).
+</details>
+
 ### Energy Contract Sensors
 
 The integration also provides sensors related to your energy contract:
@@ -487,6 +496,22 @@ The integration also provides sensors related to your energy contract:
   - **Update Frequency**: Every 1 minute
 </details>
 
+### Button Entities
+
+<details>
+  <summary>Load Shedding Pause Button</summary>
+
+  - **Entity ID**: `button.voltalis_pause_load_shedding_6_h`
+  - **Type**: Button
+  - **Description**: Stops the load shedding ("délestage" or "modulation") in progress on the whole site, like the "Annuler une modulation en cours" button of MyVoltalis
+  - **Pause duration: 6 hours.** According to the Voltalis user manual, your home is not modulated for the next 6 hours. Load shedding then resumes on its own.
+  - **Limit: once every 12 hours.** A press that comes too early is refused, sends nothing to Voltalis, and shows the date of the next possible press. This date is also given by the `sensor.voltalis_load_shedding_pause_available_from` sensor. If Voltalis cannot be reached, you can try again after 5 minutes.
+  - **Why this limit**: load shedding is the purpose of the Voltalis service. Its [terms of use](https://voltalis.com/cgu) (in French) let you interrupt it at any time, but ask for a reasonable use, and an abusive use can lead to the termination of your contract. Do not automate this button to avoid every load shedding.
+  - **Notes**:
+    - Voltalis does not tell whether a load shedding is in progress: the button is always shown.
+    - Home Assistant shows the date of the last press as the state of the button, even when the press was refused.
+</details>
+
 ## Energy Dashboard
 
 The integration publishes hourly **statistics** for the Home Assistant Energy dashboard, including up to one year of history. They are statistics, not entities: look for them by name in the dashboard settings.
@@ -546,6 +571,16 @@ logger:
   logs:
     custom_components.voltalis: debug
 ```
+
+### Help Us Detect Load Shedding
+
+The integration cannot tell yet when a load shedding is in progress. If you notice one, you can help us find out:
+
+1. Set the **Log Level** option of the integration to `debug` before the load shedding
+2. During the load shedding, press the load shedding pause button. The integration first reads the raw Voltalis data, one request at a time, so the press takes 10 seconds or more
+3. Download the full logs and copy the lines that contain `Load shedding capture`
+4. Read them again before sharing them: they contain the names of your devices and internal Voltalis identifiers, but neither your password nor your access token
+5. Post them in [issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
 
 ## Removal
 

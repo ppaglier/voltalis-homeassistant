@@ -1,0 +1,108 @@
+"""E2E tests for the Voltalis button platform."""
+
+from collections.abc import AsyncGenerator
+from datetime import timedelta
+
+import pytest
+from homeassistant.components.button.const import DOMAIN as BUTTON_DOMAIN
+from homeassistant.components.button.const import SERVICE_PRESS
+from homeassistant.const import STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
+
+from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+
+BUTTON = "button.voltalis_pause_load_shedding_6_h"
+SENSOR = "sensor.voltalis_load_shedding_pause_available_from"
+
+
+def _get_stop_count(fixture: HomeAssistantFixture) -> int:
+    paths = fixture.voltalis_server.get_requested_paths()
+    return sum(path.endswith("/consumption/stopmodulation") for path in paths)
+
+
+def _get_remaining_time(fixture: HomeAssistantFixture) -> timedelta:
+    available_at = dt_util.parse_datetime(fixture.get_entity_state(SENSOR).state, raise_on_error=True)
+    return available_at - dt_util.utcnow()
+
+
+@pytest.mark.e2e
+async def test_button_stops_load_shedding_once_per_cooldown(fixture: HomeAssistantFixture) -> None:
+    """A second press is refused and sends nothing to Voltalis. The sensor gives the date of the next one."""
+
+    assert fixture.get_entity_state(SENSOR).state == STATE_UNKNOWN
+
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+
+    assert _get_stop_count(fixture) == 1
+    assert timedelta(hours=11, minutes=59) < _get_remaining_time(fixture) <= timedelta(hours=12)
+
+    with pytest.raises(ServiceValidationError) as error:
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+
+    assert error.value.translation_key == "stop_load_shedding_too_early"
+    assert _get_stop_count(fixture) == 1
+
+
+@pytest.mark.e2e
+async def test_cooldown_survives_a_reload(fixture: HomeAssistantFixture) -> None:
+    """Reloading the entry does not give an extra stop."""
+
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    available_at = fixture.get_entity_state(SENSOR).state
+
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await fixture.hass.async_block_till_done(True)
+
+    assert fixture.get_entity_state(SENSOR).state == available_at
+    with pytest.raises(ServiceValidationError):
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert _get_stop_count(fixture) == 1
+
+
+@pytest.mark.e2e
+async def test_button_failure(fixture: HomeAssistantFixture) -> None:
+    """A failed stop can only be tried again a few minutes later."""
+
+    fixture.voltalis_server.given_stop_modulation(status_code=503)
+
+    with pytest.raises(HomeAssistantError) as error:
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+
+    assert error.value.translation_key == "stop_load_shedding_failed"
+    assert timedelta(minutes=4) < _get_remaining_time(fixture) <= timedelta(minutes=5)
+
+    with pytest.raises(ServiceValidationError):
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
+    assert _get_stop_count(fixture) == 1
+
+
+pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
+
+
+# We can't use the module-level because of the hass fixture scope
+@pytest.fixture(scope="function")
+async def fixture_all() -> AsyncGenerator[HomeAssistantFixture, None]:
+    """
+    Before all tests, start the server.
+    Then after all tests, stop the server.
+    """
+    fixture = HomeAssistantFixture()
+    await fixture.async_before_all()
+    yield fixture
+    await fixture.async_after_all()
+
+
+@pytest.fixture(scope="function")
+async def fixture(
+    fixture_all: HomeAssistantFixture,
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncGenerator[HomeAssistantFixture, None]:
+    """Before each test, initialize the collection."""
+    await fixture_all.async_before_each()
+    fixture_all.setup_before_test(hass=hass, monkeypatch=monkeypatch)
+    fixture_all.init_provider_with_data()
+    await fixture_all.configure_entry()
+    yield fixture_all

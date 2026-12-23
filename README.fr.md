@@ -63,6 +63,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 - **Sélecteur de préset d'appareil** : Changez rapidement le mode d'un appareil individuel (Automatique, Confort, Économie, Protection antigel, Température, Activé, Arrêt)
 - **Sélecteur de programme** : Sélectionnez des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost)
 - **Interrupteur d'appareil** : Activez les appareils (en mode Confort) ou désactivez-les
+- **Suspension du délestage** : Arrêtez un délestage Voltalis pour 6 heures, au maximum une fois toutes les 12 heures
 
 ## Installation
 
@@ -349,6 +350,14 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
+<details>
+  <summary>Capteur de disponibilité de la suspension du délestage</summary>
+
+  - **ID d'entité** : `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de`
+  - **Type** : Capteur de date et heure
+  - **Description** : Date à partir de laquelle le [bouton de suspension du délestage](#entités-bouton) peut être utilisé à nouveau. Le bouton est disponible si cette date est passée, ou si l'état est « Inconnu » (le bouton n'a jamais été utilisé).
+</details>
+
 ### Capteurs du contrat énergétique
 
 L'intégration fournit également des capteurs liés à votre contrat d'énergie :
@@ -477,6 +486,22 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
+### Entités bouton
+
+<details>
+  <summary>Bouton de suspension du délestage</summary>
+
+  - **ID d'entité** : `button.voltalis_suspendre_le_delestage_6_h`
+  - **Type** : Bouton
+  - **Description** : Arrête le délestage (ou « modulation ») en cours sur tout le site, comme le bouton « Annuler une modulation en cours » de MyVoltalis
+  - **Durée de la suspension : 6 heures.** D'après la notice de Voltalis, votre logement n'est plus modulé pendant les 6 heures suivantes. Le délestage reprend ensuite de lui-même.
+  - **Limite : une fois toutes les 12 heures.** Un appui trop tôt est refusé, n'envoie rien à Voltalis et affiche la date du prochain appui possible. Cette date est aussi donnée par le capteur `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de`. Si Voltalis est injoignable, vous pouvez réessayer après 5 minutes.
+  - **Pourquoi cette limite** : le délestage est la raison d'être du service Voltalis. Ses [conditions d'utilisation](https://voltalis.com/cgu) vous permettent de l'interrompre à tout moment, mais demandent un usage raisonnable, et un usage abusif peut mener à la résiliation de votre contrat. N'automatisez pas ce bouton pour éviter tous les délestages.
+  - **Remarques** :
+    - Voltalis n'indique pas si un délestage est en cours : le bouton est toujours affiché.
+    - Home Assistant affiche la date du dernier appui comme état du bouton, même si l'appui a été refusé.
+</details>
+
 ## Tableau de bord Énergie
 
 L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
@@ -536,6 +561,16 @@ logger:
   logs:
     custom_components.voltalis: debug
 ```
+
+### Nous aider à détecter le délestage
+
+L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous en remarquez un, vous pouvez nous aider :
+
+1. Réglez l'option **Niveau de log** de l'intégration sur `debug` avant le délestage
+2. Pendant le délestage, appuyez sur le bouton de suspension du délestage. L'intégration lit d'abord les données brutes de Voltalis, une requête à la fois : l'appui prend donc 10 secondes ou plus
+3. Téléchargez les journaux complets et copiez les lignes qui contiennent `Load shedding capture`
+4. Relisez-les avant de les partager : elles contiennent les noms de vos appareils et des identifiants internes de Voltalis, mais ni votre mot de passe ni votre jeton d'accès
+5. Publiez-les dans l'[issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
 
 ## Suppression
 

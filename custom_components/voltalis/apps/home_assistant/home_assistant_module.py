@@ -26,6 +26,9 @@ from custom_components.voltalis.apps.home_assistant.entities.config_entry_data i
     VoltalisConfigEntryData,
     get_default_entry_title,
 )
+from custom_components.voltalis.apps.home_assistant.load_shedding.stop_modulation_manager import (
+    StopModulationManager,
+)
 from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
 from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
     VoltalisEnergyStatisticsPublisher,
@@ -75,6 +78,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         Platform.CLIMATE,
         Platform.WATER_HEATER,
         Platform.SWITCH,
+        Platform.BUTTON,
     ]
 
     def __init__(self) -> None:
@@ -175,6 +179,13 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         if site_id is None:
             self.__store_legacy_entry_site(site_id=self.entry.runtime_data.site_id)
+
+        self.stop_modulation_manager = StopModulationManager(
+            hass=self.hass,
+            site_id=current_site_id,
+            handler=self.stop_modulation_handler,
+        )
+        await self.stop_modulation_manager.async_load()
 
         await self.__load_coordinators()
 

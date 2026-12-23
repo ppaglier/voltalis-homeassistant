@@ -21,11 +21,12 @@ flowchart LR
 ```
 custom_components/voltalis/
 ├── __init__.py, config_flow.py, const.py
-├── climate.py, sensor.py, select.py, switch.py, water_heater.py   # platforms: create entities
+├── climate.py, sensor.py, select.py, switch.py, water_heater.py, button.py   # platforms: create entities
 ├── apps/home_assistant/
 │   ├── home_assistant_module.py   # builds everything, setup / unload
 │   ├── coordinators/              # polling, one per data type
 │   ├── entities/                  # device, system and energy-contract entities
+│   ├── load_shedding/             # stop of the load shedding and its cooldown
 │   ├── stats_publishers/          # energy statistics (see energy-statistics.md)
 │   └── migrations/                # renames legacy unique IDs on upgrade
 └── lib/
@@ -35,7 +36,7 @@ custom_components/voltalis/
     └── infrastructure/            # aiohttp client, Voltalis API provider, API DTOs, stubs
 ```
 
-`domain/` and `application/` are split by business area: `devices_management`, `energy_contracts` and `programs_management`. Tests sit next to the code they cover, in a `tests/` folder. Home Assistant end-to-end tests are in `custom_components/voltalis/tests/`.
+`domain/` and `application/` are split by business area: `devices_management`, `energy_contracts`, `load_shedding` and `programs_management`. Tests sit next to the code they cover, in a `tests/` folder. Home Assistant end-to-end tests are in `custom_components/voltalis/tests/`.
 
 ## Where this architecture comes from
 
@@ -49,7 +50,7 @@ The code combines several known patterns. Each one is applied only as far as it 
 | [CQRS](https://martinfowler.com/bliki/CQRS.html) (Greg Young) | Reads and writes are separate handlers, with `Query` and `Command` objects | Separate read and write models, message bus, event sourcing |
 
 **Domain-Driven Design** gives the three layers (`domain`, `application`, `infrastructure`) and the business areas:
-`devices_management`, `energy_contracts` and `programs_management`. The vocabulary is described in
+`devices_management`, `energy_contracts`, `load_shedding` and `programs_management`. The vocabulary is described in
 [voltalis-api.md](voltalis-api.md).
 
 **Hexagonal architecture** explains who implements what:
@@ -160,6 +161,17 @@ The last two follow the clock (`async_track_time_change`) rather than an interva
 An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
 
 Entities read from their coordinator and write through a handler, then ask the coordinator to refresh. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+
+### Load shedding stop
+
+`StopModulationHandler` applies the rules of `lib/domain/load_shedding/stop_modulation_rules.py`: one stop every 12 hours,
+or 5 minutes after a failure. `StopModulationManager` keeps the date of the next allowed stop, shared by the button and
+the timestamp sensor. It writes it at once in Home Assistant's storage (`voltalis.{site_id}.stop_modulation`), so that a
+restart, a reload or adding the entry again does not give an extra stop.
+
+**Temporary, for issue 97:** at debug level, `VoltalisProviderVoltalisApi.stop_modulation` first logs the raw answers of
+`LOAD_SHEDDING_CAPTURE_ROUTES`, one request at a time, then sends the stop. The HTTP client logs nothing. Remove the
+capture once the field that tells that a load shedding is in progress is known.
 
 ### Migrations on upgrade
 
