@@ -1,7 +1,7 @@
 """E2E tests for the Voltalis climate platform."""
 
 from collections.abc import AsyncGenerator
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from homeassistant.components.climate.const import (
@@ -375,7 +375,8 @@ async def test_climate_has_service_set_quick_boost(fixture: HomeAssistantFixture
         .with_temperature_target(temperature)
         .with_until_further_notice(False)
         .with_end_date(
-            datetime.now().replace(second=0, microsecond=0) + timedelta(hours=duration_hours)
+            fixture.get_home_assistant_voltalis_module().date_provider.get_now().replace(second=0, microsecond=0)
+            + timedelta(hours=duration_hours)
         )  # We can't predict the end date, so we take it from the coordinator data
         .build()
     )
@@ -417,7 +418,8 @@ async def test_climate_has_service_set_manual_mode_with_preset(fixture: HomeAssi
         .with_temperature_target(21.0)
         .with_until_further_notice(False)
         .with_end_date(
-            datetime.now().replace(second=0, microsecond=0) + timedelta(hours=duration_hours)
+            fixture.get_home_assistant_voltalis_module().date_provider.get_now().replace(second=0, microsecond=0)
+            + timedelta(hours=duration_hours)
         )  # We can't predict the end date, so we take it from the coordinator data
         .build()
     )
@@ -492,7 +494,7 @@ async def test_climate_has_service_disable_manual_mode(fixture: HomeAssistantFix
         .with_until_further_notice(False)
         .with_temperature_target(15.5)
         .with_end_date(
-            datetime.now().replace(second=0, microsecond=0)
+            fixture.get_home_assistant_voltalis_module().date_provider.get_now().replace(second=0, microsecond=0)
         )  # We can't predict the end date, so we take it from the coordinator data
         .build()
     )
