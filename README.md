@@ -27,6 +27,9 @@
 <!-- Integration latest downloads -->
 [integration-latest-downloads-badge]: https://img.shields.io/github/downloads/ppaglier/voltalis-homeassistant/latest/total?&color=blue&logo=homeassistantcommunitystore
 [integration-latest-downloads-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
+<!-- Marketplace button -->
+[marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
 <!-- HACS button -->
 [hacs-badge]: https://my.home-assistant.io/badges/hacs_repository.svg
 [hacs-link]: https://my.home-assistant.io/redirect/hacs_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
@@ -76,9 +79,24 @@ Before installing this integration, you need:
 
 - A valid Voltalis account (the email and password you use to connect to the Voltalis mobile app or website)
 - At least one Voltalis device installed and configured in your home
-- Home Assistant 2024.1.0 or newer
+- Home Assistant 2026.11.0 or newer
 
-### Installation via HACS (Recommended)
+### Installation via Home Assistant Marketplace (Recommended)
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.][marketplace-badge]][marketplace-link]
+
+<details>
+  <summary>Click to show installation instructions</summary>
+
+  1. In Home Assistant (2026.11+), go to **Settings** > **Marketplace**
+  2. Click on the **⋮** menu in the top-right corner and select **Custom repositories** (if not yet listed in the default catalog)
+  3. Add this repository URL: `https://github.com/ppaglier/voltalis-homeassistant`
+  4. Set category to **Integration**
+  5. Search for "Voltalis" in the Marketplace and click **Install**
+  6. Restart Home Assistant
+</details>
+
+### Installation via HACS (Legacy)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.][hacs-badge]][hacs-link]
 
@@ -228,12 +246,13 @@ The integration creates different entities depending on the device type and capa
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
   - **State Class**: Total Increasing
-  - **Description**: Shows the cumulative energy consumption of the device
-  - **Update Frequency**: Every 1 hour
+  - **Description**: Shows the cumulative daily energy consumption of the device (in your Home Assistant timezone)
+  - **Update Frequency**: Every 1 hour (at `:05`)
+  - **Note**: For peak/off-peak contracts, dedicated `peak` and `off_peak` sensors are also created using half-open `[start, end)` time ranges so boundary readings are not double-counted.
 </details>
 
 <details>
-  <summary>Connection Status Sensor</summary>Sensor</summary>
+  <summary>Connection Status Sensor</summary>
 
   - **Entity ID**: `sensor.<device_name>_device_connected`
   - **Type**: Enum sensor
@@ -244,7 +263,7 @@ The integration creates different entities depending on the device type and capa
 </details>
 
 <details>
-  <summary>Current Mode Sensor</summary>Sensor</summary>
+  <summary>Current Mode Sensor</summary>
 
   - **Entity ID**: `sensor.<device_name>_device_current_mode`
   - **Type**: Enum sensor
@@ -256,7 +275,7 @@ The integration creates different entities depending on the device type and capa
 </details>
 
 <details>
-  <summary>Programming Sensor (Disabled by Default)</summary>fault)</summary>
+  <summary>Programming Sensor (Disabled by Default)</summary>
 
   - **Entity ID**: `sensor.<device_name>_device_programming`
   - **Type**: Enum sensor
@@ -284,6 +303,21 @@ The integration also provides sensors related to your energy contract:
   - **Icon**: `mdi:flash`
   - **Update Frequency**: Every 10 minutes (at :00, :10, :20, :30, :40, :50 of each hour)
   - **Note**: This sensor aggregates the live consumption of all devices managed by Voltalis
+</details>
+
+<details>
+  <summary>Daily Consumption Sensors</summary>
+
+  - **Entity IDs**:
+    - `sensor.voltalis_energy_contract_daily_consumption` (total daily consumption across all devices and hours, including `Base` contracts)
+    - `sensor.voltalis_energy_contract_daily_consumption_peak` (peak/off-peak contracts only)
+    - `sensor.voltalis_energy_contract_daily_consumption_off_peak` (peak/off-peak contracts only)
+  - **Type**: Energy sensor
+  - **Unit**: Wh (Watt-hours)
+  - **Device Class**: Energy
+  - **State Class**: Total Increasing
+  - **Description**: Aggregates daily energy consumption across all managed Voltalis devices using your Home Assistant timezone. Peak and off-peak ranges use half-open `[start, end)` boundaries.
+  - **Update Frequency**: Every 1 hour (at `:05`)
 </details>
 
 <details>
@@ -458,9 +492,8 @@ All entities and devices associated with the integration will be removed from Ho
 
 If you also want to remove the integration files:
 
-1. Navigate to your Home Assistant `custom_components` directory
-2. Delete the `voltalis` folder
-3. Restart Home Assistant
+1. Remove the repository from **Settings** > **Marketplace** (or **HACS**), or manually delete the `voltalis` folder inside your Home Assistant `custom_components` directory
+2. Restart Home Assistant
 
 ## Data Privacy
 

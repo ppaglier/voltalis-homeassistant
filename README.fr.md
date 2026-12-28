@@ -23,6 +23,9 @@
 <!-- Integration latest downloads -->
 [integration-latest-downloads-badge]: https://img.shields.io/github/downloads/ppaglier/voltalis-homeassistant/latest/total?&color=blue&logo=homeassistantcommunitystore
 [integration-latest-downloads-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
+<!-- Marketplace button -->
+[marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
 <!-- HACS button -->
 [hacs-badge]: https://my.home-assistant.io/badges/hacs_repository.svg
 [hacs-link]: https://my.home-assistant.io/redirect/hacs_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
@@ -72,9 +75,24 @@ Avant d'installer cette intégration, vous avez besoin de :
 
 - Un compte Voltalis valide (l'email et le mot de passe que vous utilisez pour vous connecter à l'application mobile ou au site web Voltalis)
 - Au moins un appareil Voltalis installé et configuré dans votre maison
-- Home Assistant 2024.1.0 ou plus récent
+- Home Assistant 2026.11.0 ou plus récent
 
-### Installation via HACS (Recommandé)
+### Installation via le Marketplace Home Assistant (Recommandé)
+
+[![Ouvrir votre instance Home Assistant et ouvrir un dépôt dans le Marketplace Home Assistant.][marketplace-badge]][marketplace-link]
+
+<details>
+  <summary>Cliquez pour afficher les instructions d'installation</summary>
+
+  1. Dans Home Assistant (2026.11+), allez dans **Paramètres** > **Marketplace**
+  2. Cliquez sur le menu **⋮** en haut à droite et sélectionnez **Dépôts personnalisés** (si l'intégration n'est pas encore dans le catalogue par défaut)
+  3. Ajoutez cette URL de dépôt : `https://github.com/ppaglier/voltalis-homeassistant`
+  4. Définissez la catégorie sur **Intégration**
+  5. Recherchez « Voltalis » dans le Marketplace et cliquez sur **Installer**
+  6. Redémarrez Home Assistant
+</details>
+
+### Installation via HACS (Ancien système)
 
 [![Ouvrir votre instance Home Assistant et ouvrir un dépôt dans le Home Assistant Community Store.][hacs-badge]][hacs-link]
 
@@ -224,8 +242,9 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
   - **Classe d'état** : Total croissant
-  - **Description** : Affiche la consommation énergétique cumulée de l'appareil
-  - **Fréquence de mise à jour** : Chaque 1 heure
+  - **Description** : Affiche la consommation énergétique journalière cumulée de l'appareil (dans le fuseau horaire de Home Assistant)
+  - **Fréquence de mise à jour** : Chaque 1 heure (à `:05`)
+  - **Remarque** : Pour les contrats heures pleines/creuses, des capteurs dédiés `peak` et `off_peak` sont également créés avec des plages semi-ouvertes `[début, fin[` afin d'éviter le double comptage aux limites d'heures.
 </details>
 
 <details>
@@ -280,6 +299,21 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Icône** : `mdi:flash`
   - **Fréquence de mise à jour** : Toutes les 10 minutes (à :00, :10, :20, :30, :40, :50 de chaque heure)
   - **Remarque** : Ce capteur agrège la consommation en temps réel de tous les appareils gérés par Voltalis
+</details>
+
+<details>
+  <summary>Capteurs de consommation journalière</summary>
+
+  - **IDs d'entité** :
+    - `sensor.voltalis_energy_contract_daily_consumption` (consommation journalière totale de tous les appareils sur toutes les heures, y compris pour les contrats `Base`)
+    - `sensor.voltalis_energy_contract_daily_consumption_peak` (contrats heures pleines/creuses uniquement)
+    - `sensor.voltalis_energy_contract_daily_consumption_off_peak` (contrats heures pleines/creuses uniquement)
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Classe d'état** : Total croissant
+  - **Description** : Agrège la consommation énergétique journalière de tous les appareils Voltalis dans le fuseau horaire de Home Assistant. Les plages heures pleines et heures creuses utilisent des intervalles semi-ouverts `[début, fin[`.
+  - **Fréquence de mise à jour** : Chaque 1 heure (à `:05`)
 </details>
 
 <details>
@@ -454,9 +488,8 @@ Toutes les entités et tous les appareils associés à l'intégration seront sup
 
 Si vous souhaitez également supprimer les fichiers d'intégration :
 
-1. Accédez à votre répertoire Home Assistant `custom_components`
-2. Supprimez le dossier `voltalis`
-3. Redémarrez Home Assistant
+1. Supprimez le dépôt depuis **Paramètres** > **Marketplace** (ou **HACS**), ou supprimez manuellement le dossier `voltalis` dans votre répertoire `custom_components`
+2. Redémarrez Home Assistant
 
 ## Confidentialité des données
 
