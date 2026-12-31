@@ -133,9 +133,9 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 
 Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
 
-Each entry has its own logger, `custom_components.voltalis.{entry_id}`, at the level of its `log_level` option (see
-`entry_logger.py`). It is given to the HTTP client, the provider, the handlers and the coordinators: do not log with
-`getLogger(__name__)`, whose level would be shared by every entry. The integration never sets the level of
+Each entry has its own logger, `custom_components.voltalis.{entry_id}`, at the level of its `log_level` option (set in
+`VoltalisHomeAssistantModule`). It is injected in the HTTP client, the provider, the handlers and the coordinators: do
+not log with `getLogger(__name__)`, whose level would be shared by every entry. The integration never sets the level of
 `custom_components.voltalis`: when it has one, it was set in Home Assistant and replaces the option of every entry.
 
 ### Coordinators

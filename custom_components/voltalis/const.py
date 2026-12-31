@@ -20,9 +20,6 @@ CLIMATE_MAX_DURATION = 10 * 365 * 24  # in hours, longest duration accepted by t
 CONF_SITE_ID = "site_id"
 
 CONF_LOG_LEVEL = "log_level"
-
-# Parent of the logger of each entry (see entry_logger.py)
-INTEGRATION_LOGGER_NAME = "custom_components.voltalis"
 CONF_CLIMATE_MIN_TEMP = "climate_min_temp"
 CONF_CLIMATE_MAX_TEMP = "climate_max_temp"
 CONF_DEFAULT_TEMP = "default_temp"

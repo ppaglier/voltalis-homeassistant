@@ -8,8 +8,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
-from custom_components.voltalis.const import DOMAIN, INTEGRATION_LOGGER_NAME
+from custom_components.voltalis.const import DOMAIN
+
+INTEGRATION_LOGGER_NAME = VoltalisHomeAssistantModule.LOGGER.name
 
 
 async def async_setup_entries(fixture: HomeAssistantFixture, *log_levels: str) -> list[MockConfigEntry]:
