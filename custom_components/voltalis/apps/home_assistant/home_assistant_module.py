@@ -2,8 +2,8 @@ import asyncio
 import logging
 from typing import cast
 
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -72,6 +72,10 @@ from custom_components.voltalis.lib.voltalis_module import VoltalisModule, Volta
 class VoltalisHomeAssistantModule(VoltalisModule):
     """Home Assistant composition root: builds the Voltalis module, coordinators and publishers."""
 
+    # Parent of the logger of each entry. The integration never sets its level: if it has one, it was set in Home
+    # Assistant (YAML, logger.set_level or "Enable debug logging") and replaces the option of every entry
+    LOGGER = logging.getLogger("custom_components.voltalis")
+
     PLATFORMS = [
         Platform.SENSOR,
         Platform.SELECT,
@@ -96,30 +100,20 @@ class VoltalisHomeAssistantModule(VoltalisModule):
     ) -> bool:
         """Initialize the module. used in async_setup_entry"""
 
+        logger = self.__get_entry_logger(hass=hass, entry=entry)
+
         # Initialize the module
         self._voltalis_client = VoltalisClientAiohttp(
             session=async_get_clientsession(hass),
             base_url=VOLTALIS_API_BASE_URL,
+            logger=logger,
         )
-
-        # Parent of every module logger (custom_components.voltalis.*), so the log_level option applies everywhere
-        logger = logging.getLogger("custom_components.voltalis")
-
-        log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
-        log_level_mapping = {
-            LogLevelEnum.DEBUG: logging.DEBUG,
-            LogLevelEnum.INFO: logging.INFO,
-            LogLevelEnum.WARNING: logging.WARNING,
-            LogLevelEnum.ERROR: logging.ERROR,
-            LogLevelEnum.CRITICAL: logging.CRITICAL,
-        }
-        logger.setLevel(log_level_mapping.get(log_level, logging.INFO))
 
         super().__init__(
             # Providers
             date_provider=DateProviderReal(),
             logger=logger,
-            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client),
+            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client, logger=logger),
             config=VoltalisModuleConfig(
                 climate_min_temp=entry.options.get(CONF_CLIMATE_MIN_TEMP, DEFAULT_CLIMATE_MIN_TEMP),
                 climate_max_temp=entry.options.get(CONF_CLIMATE_MAX_TEMP, DEFAULT_CLIMATE_MAX_TEMP),
@@ -201,6 +195,29 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.__load_publishers()
 
         return True
+
+    def __get_entry_logger(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> logging.Logger:
+        """Return the logger of this entry only, at the level of its log_level option."""
+
+        logger = self.LOGGER.getChild(entry.entry_id)
+        log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
+        log_level_mapping = {
+            LogLevelEnum.DEBUG: logging.DEBUG,
+            LogLevelEnum.INFO: logging.INFO,
+            LogLevelEnum.WARNING: logging.WARNING,
+            LogLevelEnum.ERROR: logging.ERROR,
+            LogLevelEnum.CRITICAL: logging.CRITICAL,
+        }
+        entry_level = log_level_mapping.get(log_level, logging.INFO)
+
+        @callback
+        def apply_level(_event: Event | None = None) -> None:
+            # NOTSET: the level of the parent applies
+            logger.setLevel(entry_level if self.LOGGER.level == logging.NOTSET else logging.NOTSET)
+
+        apply_level()
+        entry.async_on_unload(hass.bus.async_listen(EVENT_LOGGING_CHANGED, apply_level))
+        return logger
 
     async def async_unload_entry(self) -> bool:
         """Unload the module."""

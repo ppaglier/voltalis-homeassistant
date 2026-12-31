@@ -1,4 +1,4 @@
-import logging
+from logging import Logger
 from typing import Any, TypedDict
 
 from aiohttp import ClientSession
@@ -39,6 +39,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         *,
         session: ClientSession,
         base_url: str,
+        logger: Logger,
     ) -> None:
         super().__init__(session=session, base_url=base_url)
 
@@ -50,8 +51,6 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             site_id=None,
         )
 
-        # Configure logger
-        logger = logging.getLogger(__name__)
         self.__logger = logger
 
     @property

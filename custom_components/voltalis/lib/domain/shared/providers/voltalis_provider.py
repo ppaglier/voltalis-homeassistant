@@ -73,3 +73,8 @@ class VoltalisProvider(ABC):
     async def stop_modulation(self) -> None:
         """Stop the load shedding (called "modulation" by Voltalis) of the whole site"""
         ...
+
+    @abstractmethod
+    async def capture_load_shedding(self) -> None:
+        """Temporary (issue 97): log the raw Voltalis data at debug level. It changes nothing on the site"""
+        ...

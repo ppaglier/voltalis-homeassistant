@@ -1,6 +1,5 @@
 """E2E tests for the Voltalis integration initialization."""
 
-import logging
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -80,24 +79,6 @@ async def test_setup_starts_reauth_on_invalid_credentials(fixture: HomeAssistant
     assert entry.state is ConfigEntryState.SETUP_ERROR
     flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert any(flow["context"].get("source") == SOURCE_REAUTH for flow in flows)
-
-
-@pytest.mark.e2e
-async def test_log_level_option_applies_to_api_loggers(fixture: HomeAssistantFixture) -> None:
-    """The log_level option must also drive the HTTP client and provider loggers."""
-
-    entry = fixture.get_config_entry()
-    options_result = await fixture.hass.config_entries.options.async_init(entry.entry_id)
-    await fixture.hass.config_entries.options.async_configure(
-        options_result["flow_id"], user_input={**entry.options, "log_level": "debug"}
-    )
-    await fixture.hass.async_block_till_done()
-
-    for logger_name in (
-        "custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp",
-        "custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api",
-    ):
-        assert logging.getLogger(logger_name).getEffectiveLevel() == logging.DEBUG
 
 
 @pytest.mark.e2e

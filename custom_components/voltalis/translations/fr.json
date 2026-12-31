@@ -214,6 +214,9 @@
       }
     },
     "button": {
+      "system_capture_load_shedding": {
+        "name": "Enregistrer les données de délestage"
+      },
       "system_stop_load_shedding": {
         "name": "Suspendre le délestage (6 h)"
       }

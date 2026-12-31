@@ -214,6 +214,9 @@
       }
     },
     "button": {
+      "system_capture_load_shedding": {
+        "name": "Record load shedding data"
+      },
       "system_stop_load_shedding": {
         "name": "Pause load shedding (6 h)"
       }

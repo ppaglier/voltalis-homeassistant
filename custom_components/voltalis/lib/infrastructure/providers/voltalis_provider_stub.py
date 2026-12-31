@@ -91,3 +91,6 @@ class VoltalisProviderStub(VoltalisProvider):
 
     async def stop_modulation(self) -> None:
         self._stop_modulation_count += 1
+
+    async def capture_load_shedding(self) -> None:
+        pass

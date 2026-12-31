@@ -510,6 +510,15 @@ The integration also provides sensors related to your energy contract:
   - **Note**: Voltalis does not tell whether a load shedding is in progress, so the button is also available when there is none.
 </details>
 
+<details>
+  <summary>Load Shedding Data Button</summary>
+
+  - **Entity ID**: `button.voltalis_record_load_shedding_data`
+  - **Type**: Button (diagnostic)
+  - **Description**: Writes the raw Voltalis data in the logs, to [help us detect load shedding](#help-us-detect-load-shedding). It does not stop the load shedding, and does not use the 12 hours of the pause button
+  - **Availability**: only exists when the [**Log Level**](#advanced-settings) option of the entry is `debug`
+</details>
+
 ## Energy Dashboard
 
 The integration publishes hourly **statistics** for the Home Assistant Energy dashboard, including up to one year of history. They are statistics, not entities: look for them by name in the dashboard settings.
@@ -575,7 +584,7 @@ logger:
 The integration cannot tell yet when a load shedding is in progress. If you notice one, you can help us find out:
 
 1. Set the **Log Level** option of the integration to `debug` before the load shedding
-2. During the load shedding, press the load shedding pause button. The integration first reads the raw Voltalis data, one request at a time, so the press takes 10 seconds or more
+2. During the load shedding, press the **Record load shedding data** button, which appears with the `debug` level. The integration reads the raw Voltalis data, one request at a time, so the press takes 10 seconds or more. If you also want to pause the load shedding, do it **afterwards**
 3. Download the full logs and copy the lines that contain `Load shedding capture`
 4. Read them again before sharing them: they contain the names of your devices and internal Voltalis identifiers, but neither your password nor your access token
 5. Post them in [issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
@@ -791,6 +800,7 @@ Customize default temperatures for different operating modes:
   - Control the verbosity of logs in Home Assistant
   - Options: `debug`, `info`, `warning`, `error`, `critical`
   - Useful for troubleshooting issues or debugging
+  - Each entry (site) has its own level. A level set for `custom_components.voltalis` in Home Assistant (`logger` in `configuration.yaml`, or **Enable debug logging**) replaces it for every entry
 
 ### Example Use Cases
 

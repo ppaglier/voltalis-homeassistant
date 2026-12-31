@@ -500,6 +500,15 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Remarque** : Voltalis n'indique pas si un délestage est en cours, donc le bouton est aussi disponible quand il n'y en a pas.
 </details>
 
+<details>
+  <summary>Bouton des données de délestage</summary>
+
+  - **ID d'entité** : `button.voltalis_enregistrer_les_donnees_de_delestage`
+  - **Type** : Bouton (diagnostic)
+  - **Description** : Écrit les données brutes de Voltalis dans les journaux, pour [nous aider à détecter le délestage](#nous-aider-à-détecter-le-délestage). Il n'arrête pas le délestage, et n'utilise pas les 12 heures du bouton de suspension
+  - **Disponibilité** : n'existe que si l'option [**Niveau de log**](#paramètres-avancés) de l'entrée est `debug`
+</details>
+
 ## Tableau de bord Énergie
 
 L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
@@ -565,7 +574,7 @@ logger:
 L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous en remarquez un, vous pouvez nous aider :
 
 1. Réglez l'option **Niveau de log** de l'intégration sur `debug` avant le délestage
-2. Pendant le délestage, appuyez sur le bouton de suspension du délestage. L'intégration lit d'abord les données brutes de Voltalis, une requête à la fois : l'appui prend donc 10 secondes ou plus
+2. Pendant le délestage, appuyez sur le bouton **Enregistrer les données de délestage**, qui apparaît avec le niveau `debug`. L'intégration lit les données brutes de Voltalis, une requête à la fois : l'appui prend donc 10 secondes ou plus. Si vous voulez aussi suspendre le délestage, faites-le **ensuite**
 3. Téléchargez les journaux complets et copiez les lignes qui contiennent `Load shedding capture`
 4. Relisez-les avant de les partager : elles contiennent les noms de vos appareils et des identifiants internes de Voltalis, mais ni votre mot de passe ni votre jeton d'accès
 5. Publiez-les dans l'[issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
@@ -781,6 +790,7 @@ Personnalisez les températures par défaut pour les différents modes de foncti
   - Contrôle la verbosité des logs dans Home Assistant
   - Options : `debug`, `info`, `warning`, `error`, `critical`
   - Utile pour le dépannage ou le débogage
+  - Chaque entrée (site) a son propre niveau. Un niveau fixé pour `custom_components.voltalis` dans Home Assistant (`logger` dans `configuration.yaml`, ou **Activer la journalisation de débogage**) le remplace pour toutes les entrées
 
 ### Exemples de cas d'usage
 

@@ -527,7 +527,7 @@ async def test_api_provider_raises_connection_exception_on_update_error(
             await getattr(provider, target_method)()
 
 
-PROVIDER_LOGGER = "custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api"
+PROVIDER_LOGGER = "tests.voltalis.provider"
 
 
 class LoadSheddingClient:
@@ -572,65 +572,60 @@ async def test_stop_modulation_request(fixture: "VoltalisProviderFixture") -> No
 
 
 @pytest.mark.integration
-async def test_stop_modulation_logs_nothing_without_debug(
+async def test_stop_modulation_sends_only_the_stop(
     load_shedding_provider: VoltalisProviderVoltalisApi,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Without the debug level, only the stop is sent."""
+    """Even with the debug level, the stop does not capture anything."""
 
     client = LoadSheddingClient()
     monkeypatch.setattr(load_shedding_provider, "_client", client)
-    caplog.set_level(logging.INFO, logger=PROVIDER_LOGGER)
+    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
 
     await load_shedding_provider.stop_modulation()
 
     assert client.requests == [STOP_REQUEST]
     assert "capture" not in caplog.text
+    assert "Load shedding stop answer: HTTP 200" in caplog.text
 
 
 @pytest.mark.integration
-async def test_stop_modulation_captures_everything_before_the_stop(
+async def test_capture_load_shedding_logs_every_route(
     load_shedding_provider: VoltalisProviderVoltalisApi,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """With the debug level, every raw answer is logged before the stop. A failed route does not prevent it."""
+    """Every raw answer is logged, and nothing is stopped. A failed route does not prevent the next ones."""
 
     client = LoadSheddingClient({"managed-appliance": _http_error(500), "autodiag": TimeoutError()})
     monkeypatch.setattr(load_shedding_provider, "_client", client)
     caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
 
-    await load_shedding_provider.stop_modulation()
+    await load_shedding_provider.capture_load_shedding()
 
-    captured = client.requests[:-1]
-    assert client.requests[-1] == STOP_REQUEST
-    assert len(captured) == len(VoltalisProviderVoltalisApi.LOAD_SHEDDING_CAPTURE_ROUTES)
-    assert {method for method, _ in captured} == {"GET"}
-    assert not any("reset" in route for _, route in captured)
+    assert len(client.requests) == len(VoltalisProviderVoltalisApi.LOAD_SHEDDING_CAPTURE_ROUTES)
+    assert {method for method, _ in client.requests} == {"GET"}
+    assert not any("reset" in route for _, route in client.requests)
     assert (
         'consumption/welcome: {"route": "/api/site/{site_id}/consumption/welcome", "systemStatus": true}' in caplog.text
     )
     assert "managed-appliance: failed (HttpClientException, HTTP 500)" in caplog.text
     assert "autodiag: failed (TimeoutError, HTTP None)" in caplog.text
-    assert "stopmodulation: HTTP 200" in caplog.text
 
 
 @pytest.mark.integration
-async def test_stop_modulation_capture_respects_the_rate_limit(
-    load_shedding_provider: VoltalisProviderVoltalisApi,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+async def test_capture_load_shedding_respects_the_rate_limit(
+    load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The capture ends at the first HTTP 429, then the stop is sent once."""
+    """The capture ends at the first HTTP 429."""
 
     client = LoadSheddingClient({"managed-appliance": _http_error(429)})
     monkeypatch.setattr(load_shedding_provider, "_client", client)
-    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
 
-    await load_shedding_provider.stop_modulation()
+    await load_shedding_provider.capture_load_shedding()
 
-    assert client.requests == [("GET", "consumption/welcome"), ("GET", "managed-appliance"), STOP_REQUEST]
+    assert client.requests == [("GET", "consumption/welcome"), ("GET", "managed-appliance")]
 
 
 @pytest.mark.integration
@@ -697,7 +692,9 @@ class VoltalisProviderFixture(BaseFixture):
         if provider_type == VoltalisProviderVoltalisApi:
             self.voltalis_server = MockVoltalisServer()
             await self.voltalis_server.start_server()
-            return VoltalisProviderVoltalisApi(http_client=self.voltalis_server.get_client())
+            return VoltalisProviderVoltalisApi(
+                http_client=self.voltalis_server.get_client(), logger=logging.getLogger(PROVIDER_LOGGER)
+            )
 
         raise ValueError("Unknown provider type")
 

@@ -57,6 +57,9 @@ from custom_components.voltalis.lib.application.energy_contracts.handlers.get_en
 from custom_components.voltalis.lib.application.energy_contracts.handlers.get_live_power_handler import (
     GetLivePowerHandler,
 )
+from custom_components.voltalis.lib.application.load_shedding.handlers.capture_load_shedding_handler import (
+    CaptureLoadSheddingHandler,
+)
 from custom_components.voltalis.lib.application.load_shedding.handlers.stop_modulation_handler import (
     StopModulationHandler,
 )
@@ -215,5 +218,8 @@ class VoltalisModule:
         # load shedding
         self.stop_modulation_handler = StopModulationHandler(
             date_provider=self.date_provider,
+            voltalis_provider=self.__voltalis_provider,
+        )
+        self.capture_load_shedding_handler = CaptureLoadSheddingHandler(
             voltalis_provider=self.__voltalis_provider,
         )

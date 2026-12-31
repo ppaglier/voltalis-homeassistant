@@ -332,6 +332,7 @@ class VoltalisClientFixture(BaseFixture):
         self.client = VoltalisClientAiohttp(
             session=self.client_session,
             base_url=self.server.get_full_url(),
+            logger=self.logger,
         )
 
     async def async_after_all(self) -> None:

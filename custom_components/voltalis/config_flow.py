@@ -9,6 +9,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pydantic import SecretStr
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import get_default_entry_title
+from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
 from custom_components.voltalis.const import (
     CONF_CLIMATE_MAX_TEMP,
     CONF_CLIMATE_MIN_TEMP,
@@ -106,6 +107,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return VoltalisClientAiohttp(
             session=async_get_clientsession(self.hass),
             base_url=VOLTALIS_API_BASE_URL,
+            logger=VoltalisHomeAssistantModule.LOGGER,
         )
 
     async def __validate_input(self, *, username: str | None, password: SecretStr | None) -> list[VoltalisSiteDto]:
