@@ -1,6 +1,7 @@
 """E2E tests for the Voltalis button platform."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from datetime import timedelta
 
@@ -11,12 +12,17 @@ from homeassistant.components.button.const import SERVICE_PRESS
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
+    VoltalisProviderVoltalisApi,
+)
 
 BUTTON = "button.voltalis_pause_load_shedding_6_h"
+CAPTURE_BUTTON = "button.voltalis_record_load_shedding_data"
 SENSOR = "sensor.voltalis_load_shedding_pause_available_from"
 
 
@@ -28,6 +34,52 @@ def _get_stop_count(fixture: HomeAssistantFixture) -> int:
 def _get_remaining_time(fixture: HomeAssistantFixture) -> timedelta:
     available_at = dt_util.parse_datetime(fixture.get_entity_state(SENSOR).state, raise_on_error=True)
     return available_at - dt_util.utcnow()
+
+
+async def _async_set_log_level(fixture: HomeAssistantFixture, log_level: str) -> None:
+    entry = fixture.get_config_entry()
+    options_result = await fixture.hass.config_entries.options.async_init(entry.entry_id)
+    await fixture.hass.config_entries.options.async_configure(
+        options_result["flow_id"], user_input={**entry.options, "log_level": log_level}
+    )
+    await fixture.hass.async_block_till_done(True)
+
+
+@pytest.mark.e2e
+async def test_capture_button_only_exists_at_debug_level(fixture: HomeAssistantFixture) -> None:
+    """The button follows the log level option of the entry, and leaves nothing behind."""
+
+    ent_reg = entity_registry.async_get(fixture.hass)
+    assert ent_reg.async_get(CAPTURE_BUTTON) is None
+
+    await _async_set_log_level(fixture, "debug")
+    assert fixture.get_entity_state(CAPTURE_BUTTON).state != STATE_UNAVAILABLE
+    assert fixture.get_entity_state(BUTTON).state != STATE_UNAVAILABLE
+
+    await _async_set_log_level(fixture, "info")
+    assert fixture.hass.states.get(CAPTURE_BUTTON) is None
+    assert ent_reg.async_get(CAPTURE_BUTTON) is None
+    assert fixture.get_entity_state(BUTTON).state != STATE_UNAVAILABLE
+
+
+@pytest.mark.e2e
+async def test_capture_button_logs_without_stopping(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The capture is written in the logs. It neither stops the load shedding nor uses the 12 hours."""
+
+    # Only the handler: the level of the loggers is what is tested
+    caplog.handler.setLevel(logging.DEBUG)
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "LOAD_SHEDDING_CAPTURE_PAUSE", 0)
+    await _async_set_log_level(fixture, "debug")
+
+    await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
+
+    captured = [record for record in caplog.records if "Load shedding capture - end" in record.getMessage()]
+    assert [record.levelno for record in captured] == [logging.DEBUG]
+    assert _get_stop_count(fixture) == 0
+    assert fixture.get_entity_state(SENSOR).state == STATE_UNKNOWN
+    assert fixture.get_entity_state(BUTTON).state != STATE_UNAVAILABLE
 
 
 @pytest.mark.e2e

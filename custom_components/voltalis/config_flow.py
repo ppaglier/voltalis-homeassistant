@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import cast
 
 import probatio
@@ -28,6 +29,7 @@ from custom_components.voltalis.const import (
     DEFAULT_TEMP,
     DEFAULT_WATER_HEATER_TEMP,
     DOMAIN,
+    INTEGRATION_LOGGER_NAME,
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
@@ -106,6 +108,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return VoltalisClientAiohttp(
             session=async_get_clientsession(self.hass),
             base_url=VOLTALIS_API_BASE_URL,
+            logger=logging.getLogger(INTEGRATION_LOGGER_NAME),
         )
 
     async def __validate_input(self, *, username: str | None, password: SecretStr | None) -> list[VoltalisSiteDto]:

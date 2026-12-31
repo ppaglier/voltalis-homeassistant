@@ -71,7 +71,7 @@ class MockVoltalisServer:
         self.__voltalis_api.stop_server()
         await self.__client_session.close()
 
-    def get_client(self) -> HttpClient:
+    def get_client(self, *, logger: logging.Logger | None = None) -> HttpClient:
         """Returns the HTTP client of the mocked server"""
 
         if not self.__voltalis_api.is_server_running():
@@ -80,6 +80,7 @@ class MockVoltalisServer:
         return VoltalisClientAiohttp(
             session=self.__client_session,
             base_url=self.__voltalis_api.get_full_url(),
+            logger=logger or self.__logger,
         )
 
     # --------------------------

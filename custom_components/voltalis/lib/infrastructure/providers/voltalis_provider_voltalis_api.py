@@ -58,8 +58,8 @@ from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_su
 class VoltalisProviderVoltalisApi(VoltalisProvider):
     """Provider for Voltalis data access using the Voltalis API client."""
 
-    # Temporary (issue 97): routes logged at debug level before a load shedding is stopped, to find which field
-    # tells that a load shedding is in progress. Never add programming/reset here: it is a GET, but
+    # Temporary (issue 97): routes logged at debug level by capture_load_shedding, to find which field tells that
+    # a load shedding is in progress. Never add programming/reset here: it is a GET, but
     # its name says it resets the programming.
     LOAD_SHEDDING_CAPTURE_ROUTES: tuple[tuple[str, dict[str, str] | None], ...] = (
         ("/api/site/{site_id}/consumption/welcome", None),
@@ -76,9 +76,9 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
     LOAD_SHEDDING_CAPTURE_PAUSE = 1.0
     LOAD_SHEDDING_CAPTURE_TIMEOUT = 60.0
 
-    def __init__(self, *, http_client: HttpClient) -> None:
+    def __init__(self, *, http_client: HttpClient, logger: logging.Logger) -> None:
         self._client = http_client
-        self.__logger = logging.getLogger(__name__)
+        self.__logger = logger
 
     async def get_devices(self) -> dict[int, Device]:
         response: HttpClientResponse[list[dict]]
@@ -319,11 +319,6 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         self.__logger.info("Program %s updated to %s", program.id, program.enabled)
 
     async def stop_modulation(self) -> None:
-        is_debug = self.__logger.isEnabledFor(logging.DEBUG)
-        if is_debug:
-            # The whole capture must be done before the stop: the load shedding state is lost afterwards
-            await self.__log_load_shedding_capture()
-
         response: HttpClientResponse[object]
         try:
             response = await self._client.send_request(
@@ -333,15 +328,11 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except (HttpClientException, TimeoutError) as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to stop the load shedding") from err
 
-        if is_debug:
-            self.__logger.debug(
-                "Load shedding capture - stopmodulation: HTTP %s %s", response.status, json.dumps(response.data)
-            )
+        self.__logger.debug("Load shedding stop answer: HTTP %s %s", response.status, json.dumps(response.data))
         self.__logger.info("Load shedding stopped")
 
-    async def __log_load_shedding_capture(self) -> None:
-        """Log the raw answers of the API. A failed request is logged too, and never prevents the stop."""
-
+    async def capture_load_shedding(self) -> None:
+        # A failed request is logged too, and does not prevent the next ones
         self.__logger.debug("Load shedding capture - start")
         for route, query_params in self.LOAD_SHEDDING_CAPTURE_ROUTES:
             name = f"{route} {query_params}" if query_params else route

@@ -133,7 +133,10 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 
 Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
 
-All logs go through the `custom_components.voltalis` logger and its children. The `log_level` option sets its level, so it also applies to the HTTP client and the provider.
+Each entry has its own logger, `custom_components.voltalis.{entry_id}`, at the level of its `log_level` option (see
+`entry_logger.py`). It is given to the HTTP client, the provider, the handlers and the coordinators: do not log with
+`getLogger(__name__)`, whose level would be shared by every entry. The integration never sets the level of
+`custom_components.voltalis`: when it has one, it was set in Home Assistant and replaces the option of every entry.
 
 ### Coordinators
 
@@ -170,9 +173,10 @@ the timestamp sensor. It writes it at once in Home Assistant's storage (`voltali
 restart, a reload or adding the entry again does not give an extra stop. The button is unavailable until that date, and a
 timer enables it again.
 
-**Temporary, for issue 97:** at debug level, `VoltalisProviderVoltalisApi.stop_modulation` first logs the raw answers of
-`LOAD_SHEDDING_CAPTURE_ROUTES`, one request at a time, then sends the stop. The HTTP client logs nothing. Remove the
-capture once the field that tells that a load shedding is in progress is known.
+**Temporary, for issue 97:** `VoltalisProviderVoltalisApi.capture_load_shedding` logs the raw answers of
+`LOAD_SHEDDING_CAPTURE_ROUTES` at debug level, one request at a time. It has its own button, which only exists when the
+`log_level` option of the entry is `debug`, and it never stops the load shedding. Remove the capture and its button once
+the field that tells that a load shedding is in progress is known.
 
 ### Migrations on upgrade
 

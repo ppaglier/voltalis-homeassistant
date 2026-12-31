@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from typing import cast
 
 from homeassistant.const import Platform
@@ -26,6 +25,7 @@ from custom_components.voltalis.apps.home_assistant.entities.config_entry_data i
     VoltalisConfigEntryData,
     get_default_entry_title,
 )
+from custom_components.voltalis.apps.home_assistant.entry_logger import setup_entry_logger
 from custom_components.voltalis.apps.home_assistant.load_shedding.stop_modulation_manager import (
     StopModulationManager,
 )
@@ -41,19 +41,16 @@ from custom_components.voltalis.const import (
     CONF_DEFAULT_ECO_TEMP,
     CONF_DEFAULT_TEMP,
     CONF_DEFAULT_WATER_HEATER_TEMP,
-    CONF_LOG_LEVEL,
     CONF_SITE_ID,
     DEFAULT_AWAY_TEMP,
     DEFAULT_CLIMATE_MAX_TEMP,
     DEFAULT_CLIMATE_MIN_TEMP,
     DEFAULT_COMFORT_TEMP,
     DEFAULT_ECO_TEMP,
-    DEFAULT_LOG_LEVEL,
     DEFAULT_TEMP,
     DEFAULT_WATER_HEATER_TEMP,
     DOMAIN,
     VOLTALIS_API_BASE_URL,
-    LogLevelEnum,
 )
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
@@ -96,30 +93,20 @@ class VoltalisHomeAssistantModule(VoltalisModule):
     ) -> bool:
         """Initialize the module. used in async_setup_entry"""
 
+        logger = setup_entry_logger(hass=hass, entry=entry)
+
         # Initialize the module
         self._voltalis_client = VoltalisClientAiohttp(
             session=async_get_clientsession(hass),
             base_url=VOLTALIS_API_BASE_URL,
+            logger=logger,
         )
-
-        # Parent of every module logger (custom_components.voltalis.*), so the log_level option applies everywhere
-        logger = logging.getLogger("custom_components.voltalis")
-
-        log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
-        log_level_mapping = {
-            LogLevelEnum.DEBUG: logging.DEBUG,
-            LogLevelEnum.INFO: logging.INFO,
-            LogLevelEnum.WARNING: logging.WARNING,
-            LogLevelEnum.ERROR: logging.ERROR,
-            LogLevelEnum.CRITICAL: logging.CRITICAL,
-        }
-        logger.setLevel(log_level_mapping.get(log_level, logging.INFO))
 
         super().__init__(
             # Providers
             date_provider=DateProviderReal(),
             logger=logger,
-            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client),
+            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client, logger=logger),
             config=VoltalisModuleConfig(
                 climate_min_temp=entry.options.get(CONF_CLIMATE_MIN_TEMP, DEFAULT_CLIMATE_MIN_TEMP),
                 climate_max_temp=entry.options.get(CONF_CLIMATE_MAX_TEMP, DEFAULT_CLIMATE_MAX_TEMP),

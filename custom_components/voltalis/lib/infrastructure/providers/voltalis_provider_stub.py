@@ -26,6 +26,7 @@ class VoltalisProviderStub(VoltalisProvider):
         self._energy_contracts: dict[int, EnergyContract] = {}
         self._programs: dict[int, Program] = {}
         self._stop_modulation_count = 0
+        self._capture_load_shedding_count = 0
 
     def set_devices(self, devices: list[Device]) -> None:
         self._devices = {device.id: device for device in devices}
@@ -91,3 +92,6 @@ class VoltalisProviderStub(VoltalisProvider):
 
     async def stop_modulation(self) -> None:
         self._stop_modulation_count += 1
+
+    async def capture_load_shedding(self) -> None:
+        self._capture_load_shedding_count += 1

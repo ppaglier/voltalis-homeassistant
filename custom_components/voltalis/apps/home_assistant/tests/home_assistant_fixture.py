@@ -121,12 +121,12 @@ class HomeAssistantFixture(BaseFixture[None]):
 
         monkeypatch.setattr(
             "custom_components.voltalis.config_flow.VoltalisClientAiohttp",
-            lambda session, **kwargs: self.voltalis_server.get_client(),
+            lambda session, logger, **kwargs: self.voltalis_server.get_client(logger=logger),
         )
 
         monkeypatch.setattr(
             "custom_components.voltalis.apps.home_assistant.home_assistant_module.VoltalisClientAiohttp",
-            lambda session, **kwargs: self.voltalis_server.get_client(),
+            lambda session, logger, **kwargs: self.voltalis_server.get_client(logger=logger),
         )
 
     def get_config_entry(self) -> VoltalisConfigEntry:
