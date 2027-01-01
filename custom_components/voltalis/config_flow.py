@@ -1,7 +1,7 @@
 import asyncio
 from typing import cast
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError

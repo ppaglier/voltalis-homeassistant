@@ -1,6 +1,6 @@
 """Platform for Voltalis climate integration."""
 
-import voluptuous as vol
+import probatio as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
