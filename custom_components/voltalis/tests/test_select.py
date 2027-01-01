@@ -1,5 +1,6 @@
 """E2E tests for the Voltalis select platform."""
 
+import logging
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -10,6 +11,8 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
+from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
+from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 
 
 @pytest.mark.e2e
@@ -117,6 +120,45 @@ async def test_select_program_available_options(fixture: HomeAssistantFixture) -
     assert "options" in select_entity.attributes
     assert len(select_entity.attributes["options"]) >= 1
     assert "internal_program-none" in select_entity.attributes["options"]
+
+
+@pytest.mark.e2e
+async def test_select_program_multiple_enabled_warning_deduplicated(
+    fixture: HomeAssistantFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that multiple enabled programs warning is logged once until the enabled set changes."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    program_1 = (
+        ProgramBuilder().with_id(1).with_name("Morning").with_type(ProgramTypeEnum.USER).with_enabled(True).build()
+    )
+    program_2 = (
+        ProgramBuilder().with_id(2).with_name("Leave").with_type(ProgramTypeEnum.QUICK).with_enabled(True).build()
+    )
+
+    with caplog.at_level(logging.WARNING, logger="voltalis-home_assistant"):
+        caplog.clear()
+
+        # First report with two enabled programs -> logs once
+        coordinator.async_set_updated_data({1: program_1, 2: program_2})
+        await fixture.hass.async_block_till_done(True)
+        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
+
+        # Repeated update with same enabled set -> deduplicated
+        coordinator.async_set_updated_data({1: program_1, 2: program_2})
+        await fixture.hass.async_block_till_done(True)
+        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
+
+        # Back to a single enabled program -> resets deduplication state
+        coordinator.async_set_updated_data({1: program_1})
+        await fixture.hass.async_block_till_done(True)
+        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
+
+        # Multiple enabled programs again -> logs again
+        coordinator.async_set_updated_data({1: program_1, 2: program_2})
+        await fixture.hass.async_block_till_done(True)
+        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 2
 
 
 @pytest.mark.e2e
