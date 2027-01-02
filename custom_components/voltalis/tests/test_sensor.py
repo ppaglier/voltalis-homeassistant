@@ -564,43 +564,6 @@ async def test_sensor_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     assert "icon" in sensor_entity.attributes or sensor_entity.attributes.get("icon") is None
 
 
-HEALTH_ICONS = {
-    "ok": "mdi:check-network-outline",
-    "test_in_progress": "mdi:console-network-outline",
-    "no_consumption": "mdi:minus-network-outline",
-    "comm_error": "mdi:help-network-outline",
-    "nok": "mdi:close-network-outline",
-}
-CURRENT_MODE_ICONS = {
-    "comfort": "mdi:home-thermometer",
-    "eco": "mdi:leaf",
-    "away": "mdi:snowflake-alert",
-    "temperature": "mdi:thermometer",
-    "on": "mdi:flash-outline",
-    "none": "mdi:power",
-}
-PROGRAMMING_ICONS = {
-    "user": "mdi:calendar-account-outline",
-    "manual": "mdi:calendar-edit-outline",
-    "quick": "mdi:calendar-clock-outline",
-}
-
-
-@pytest.mark.e2e
-@pytest.mark.parametrize("device_slug", ["heater_1", "heater_2", "water_heater_1", "water_heater_2"])
-async def test_device_sensor_icons_follow_their_state(fixture: HomeAssistantFixture, device_slug: str) -> None:
-    """Icons are cached properties: they must be recalculated when the coordinator updates the value."""
-
-    health = fixture.get_entity_state(f"sensor.{device_slug}_health_status")
-    assert health.attributes["icon"] == HEALTH_ICONS[health.state]
-
-    current_mode = fixture.get_entity_state(f"sensor.{device_slug}_current_mode")
-    if current_mode.state in CURRENT_MODE_ICONS:
-        assert current_mode.attributes["icon"] == CURRENT_MODE_ICONS[current_mode.state]
-    else:
-        assert current_mode.attributes["icon"] == "mdi:eye-off"
-
-
 @pytest.mark.e2e
 async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """The programming sensor is a diagnostic entity, disabled by default."""
@@ -618,7 +581,6 @@ async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture, mo
 
     state = fixture.get_entity_state(entity_id)
     assert state.state == "manual"
-    assert state.attributes["icon"] == PROGRAMMING_ICONS["manual"]
 
     monkeypatch.setattr(coordinator, "_get_data", AsyncMock(side_effect=VoltalisConnectionException("API down")))
     await fixture.async_refresh_coordinator(coordinator)
@@ -626,20 +588,18 @@ async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture, mo
 
 
 @pytest.mark.e2e
-async def test_health_status_icon_changes_with_the_status(fixture: HomeAssistantFixture) -> None:
-    """Regression: the icon stayed the one computed at startup."""
+async def test_health_status_follows_voltalis(fixture: HomeAssistantFixture) -> None:
+    """The status is the one of the last update."""
 
     entity_id = "sensor.heater_1_health_status"
-    assert fixture.get_entity_state(entity_id).attributes["icon"] == HEALTH_ICONS["ok"]
+    assert fixture.get_entity_state(entity_id).state == "ok"
 
     fixture.voltalis_server.given_devices_health(
         [DeviceHealthBuilder().with_device_id(1).with_status(DeviceHealthStatusEnum.TEST_IN_PROGRESS).build()]
     )
     await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_health_coordinator)
 
-    state = fixture.get_entity_state(entity_id)
-    assert state.state == "test_in_progress"
-    assert state.attributes["icon"] == HEALTH_ICONS["test_in_progress"]
+    assert fixture.get_entity_state(entity_id).state == "test_in_progress"
 
 
 @pytest.mark.e2e
@@ -683,32 +643,30 @@ async def test_sensor_becomes_unavailable_when_the_api_fails(
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("has_same_prices", [False, True])
-async def test_current_tariff_icons_follow_the_tariff(
-    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, has_same_prices: bool
+async def test_current_tariff_and_price_follow_the_hours(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
 ) -> None:
-    """Regression: the icons stayed the ones computed at startup, or when both tariffs have the same price."""
+    """Both change at the minute, without waiting for the daily update of the contract."""
 
-    if has_same_prices:
-        contract = fixture.voltalis_server.get_storage()["energy_contracts"][1]
-        prices = contract.prices.model_copy(update={"kwh_peak": 0.2, "kwh_off_peak": 0.2})
-        fixture.voltalis_server.given_energy_contracts([contract.model_copy(update={"prices": prices})])
-        coordinator = fixture.get_home_assistant_voltalis_module().energy_contract_coordinator
-        await fixture.async_refresh_coordinator(coordinator)
+    contract = fixture.voltalis_server.get_storage()["energy_contracts"][1]
+    prices = contract.prices.model_copy(update={"kwh_peak": 0.2, "kwh_off_peak": 0.1})
+    fixture.voltalis_server.given_energy_contracts([contract.model_copy(update={"prices": prices})])
+    coordinator = fixture.get_home_assistant_voltalis_module().energy_contract_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
 
-    async def get_icons(hour: int) -> list[str]:
+    async def get_states(hour: int) -> list[str]:
         # The off-peak hours are from 20:00 to 06:00
         freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=hour, minute=0, second=0, microsecond=0))
         async_fire_time_changed(fixture.hass)
         await fixture.hass.async_block_till_done(True)
         return [
-            fixture.get_entity_state(f"sensor.contract_1_3_kva_peak_off_peak_{name}").attributes["icon"]
+            fixture.get_entity_state(f"sensor.contract_1_3_kva_peak_off_peak_{name}").state
             for name in ["current_tariff", "kwh_current_price"]
         ]
 
-    assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
-    assert await get_icons(21) == ["mdi:sort-calendar-ascending", "mdi:gauge-low"]
-    assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
+    assert await get_states(12) == ["peak", "0.2"]
+    assert await get_states(21) == ["off-peak", "0.1"]
+    assert await get_states(12) == ["peak", "0.2"]
 
 
 @pytest.mark.e2e

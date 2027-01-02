@@ -3,10 +3,11 @@ import logging
 from collections.abc import Callable
 from typing import cast
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
 from homeassistant.core import Event, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import device_registry, entity_registry, issue_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
 from homeassistant.util import dt as dt_util
@@ -58,6 +59,7 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
     VoltalisException,
@@ -88,6 +90,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         Platform.SWITCH,
         Platform.BUTTON,
     ]
+
+    SITE_NOT_FOUND_ISSUE = "site_not_found"
 
     def __init__(self) -> None:
         """
@@ -179,18 +183,23 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             sites = await self._voltalis_client.check_site(current_site_id)
         except VoltalisAuthenticationException as err:
             # Home Assistant starts the reauth flow for us
-            raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="invalid_credentials") from err
         except (HttpClientException, TimeoutError) as err:
             # Home Assistant retries the setup later
-            raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="cannot_connect") from err
         except VoltalisValidationException as err:
             # The answer may be fixed on the Voltalis side: Home Assistant retries the setup later
-            raise ConfigEntryNotReady("Unexpected answer from the Voltalis API") from err
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="invalid_answer") from err
         except VoltalisSiteNotFoundException as err:
             # Retrying cannot help: the user has to remove the entry (or give back access to the site)
+            self.__create_site_not_found_issue()
             raise ConfigEntryError(
-                f"{err} Remove this entry, or reconfigure it with an account that manages this site."
+                translation_domain=DOMAIN,
+                translation_key="site_not_found" if site_id is not None else "no_sites",
+                translation_placeholders={"site_id": site_id} if site_id is not None else None,
             ) from err
+
+        self.delete_site_not_found_issue(hass=self.hass, entry=self.entry)
 
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(
@@ -222,7 +231,65 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # Cleanup devices without entities to prevent shadow devices after initial setup
         self.cleanup_empty_devices()
 
+        self.__reload_on_new_contract_type()
+
         self.__load_publishers()
+
+    @property
+    def coordinators(self) -> list[BaseVoltalisCoordinator]:
+        """Every coordinator, empty when the setup failed before they were created."""
+        return self.__coordinators
+
+    def __create_site_not_found_issue(self) -> None:
+        """Show the missing site in the repairs: only the user can fix it."""
+
+        issue_registry.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{self.SITE_NOT_FOUND_ISSUE}_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=issue_registry.IssueSeverity.ERROR,
+            translation_key=self.SITE_NOT_FOUND_ISSUE,
+            translation_placeholders={"title": self.entry.title},
+        )
+
+    @classmethod
+    def delete_site_not_found_issue(cls, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> None:
+        """Remove the repair, if there is one: the site is back, or the entry was removed."""
+
+        issue_registry.async_delete_issue(hass, DOMAIN, f"{cls.SITE_NOT_FOUND_ISSUE}_{entry.entry_id}")
+
+    def __reload_on_new_contract_type(self) -> None:
+        """Reload the entry when the site gets its first contract, or one of another type: its sensors differ."""
+
+        coordinator = self.energy_contract_coordinator
+
+        def get_type() -> EnergyContractTypeEnum | None:
+            return next((contract.type for contract in coordinator.data.values()), None)
+
+        initial_type = get_type()
+
+        @callback
+        def reload_if_needed() -> None:
+            # Without any contract, the sensors stay unavailable: the contract can come back
+            if get_type() not in (None, initial_type) and self.entry.state is ConfigEntryState.LOADED:
+                self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+        self.entry.async_on_unload(coordinator.async_add_listener(reload_if_needed))
+
+    def can_remove_device(self, device: device_registry.DeviceEntry) -> bool:
+        """
+        Tell whether the user can delete a device: only if Voltalis no longer returns it.
+        It is not deleted automatically, as it can also be missing because its data are invalid: the user would lose
+        its settings.
+        """
+
+        site_id = self.entry.runtime_data.site_id
+        used_identifiers = {f"{site_id}_{device_id}" for device_id in self.device_coordinator.data}
+        used_identifiers.add(f"{site_id}_system")
+        if self.energy_contract_coordinator.data:
+            used_identifiers.add(f"{site_id}_energy_contract")
+        return not any(domain == DOMAIN and value in used_identifiers for domain, value in device.identifiers)
 
     def __get_entry_logger(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> logging.Logger:
         """Return the logger of this entry only, at the level of its log_level option."""

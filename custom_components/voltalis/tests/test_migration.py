@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import device_registry, entity_registry, issue_registry
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -163,6 +163,57 @@ async def test_setup_fails_when_the_site_is_no_longer_on_the_account(fixture: Ho
 
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert entry.reason is not None and "Site 2 is no longer available" in entry.reason
+    issue_id = f"site_not_found_{entry.entry_id}"
+    assert issue_registry.async_get(fixture.hass).async_get_issue(DOMAIN, issue_id) is not None
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_removed", [True, False])
+async def test_the_repair_of_a_missing_site_ends(fixture: HomeAssistantFixture, is_removed: bool) -> None:
+    """The user removed the entry, or has access to the site again."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com_2",
+        title="test@example.com (2)",
+        data={"username": "test@example.com", "password": "secret", "site_id": "2"},
+    )
+    entry.add_to_hass(fixture.hass)
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+    issues = issue_registry.async_get(fixture.hass)
+    issue_id = f"site_not_found_{entry.entry_id}"
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+
+    if is_removed:
+        await fixture.hass.config_entries.async_remove(entry.entry_id)
+    else:
+        fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+        await fixture.hass.config_entries.async_reload(entry.entry_id)
+        assert entry.state is ConfigEntryState.LOADED
+    await fixture.hass.async_block_till_done()
+
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.e2e
+async def test_setup_fails_when_the_account_has_no_site(fixture: HomeAssistantFixture) -> None:
+    """An entry created before multi-site support has no site of its own to name in the error."""
+
+    fixture.voltalis_server.given_account_payload({"defaultSite": None, "otherSites": []})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert entry.error_reason_translation_key == "no_sites"
 
 
 @pytest.mark.e2e

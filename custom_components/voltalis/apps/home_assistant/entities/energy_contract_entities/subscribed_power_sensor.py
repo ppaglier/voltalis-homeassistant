@@ -15,7 +15,6 @@ class VoltalisEnergyContractSubscribedPowerSensor(VoltalisEnergyContractEntity, 
     _attr_device_class = SensorDeviceClass.APPARENT_POWER
     _attr_native_unit_of_measurement = UnitOfApparentPower.KILO_VOLT_AMPERE
     _attr_translation_key = "energy_contract_subscribed_power"
-    _attr_icon = "mdi:meter-electric"
 
     def __init__(self, entry: VoltalisConfigEntry, energy_contract: EnergyContract) -> None:
         """Initialize the energy contract subscribed power sensor."""

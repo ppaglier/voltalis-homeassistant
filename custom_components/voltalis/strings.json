@@ -268,6 +268,30 @@
     },
     "program_not_found": {
       "message": "The program {program} no longer exists."
+    },
+    "invalid_credentials": {
+      "message": "Voltalis refused the credentials."
+    },
+    "cannot_connect": {
+      "message": "Unable to connect to the Voltalis API."
+    },
+    "invalid_answer": {
+      "message": "Unexpected answer from the Voltalis API."
+    },
+    "api_unavailable": {
+      "message": "The Voltalis API is unavailable."
+    },
+    "update_failed": {
+      "message": "Voltalis data could not be updated: {error}"
+    },
+    "site_not_found": {
+      "message": "Site {site_id} is no longer available on this Voltalis account. Remove this entry, or reconfigure it with an account that manages this site."
+    },
+    "no_sites": {
+      "message": "No site found for this Voltalis account."
+    },
+    "manual_setting_not_supported": {
+      "message": "This device does not support manual settings."
     }
   },
   "services": {
@@ -306,6 +330,12 @@
           "description": "How long to boost heating (in hours, fractions allowed, e.g. 0.5 for 30 min). Default is 2 hours."
         }
       }
+    }
+  },
+  "issues": {
+    "site_not_found": {
+      "title": "The site of {title} was not found",
+      "description": "The Voltalis account of the entry {title} no longer manages its site, so its devices are unavailable.\n\nIf you changed account, reconfigure the entry with the account that manages this site. Otherwise, remove the entry."
     }
   }
 }

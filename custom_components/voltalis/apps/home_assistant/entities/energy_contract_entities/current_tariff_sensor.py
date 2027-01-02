@@ -37,20 +37,6 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         self.__date_provider = self._voltalis_module.date_provider
         self.__unsub: Callable | None = None
 
-    @property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.native_value
-        if current is not None:
-            if current == EnergyContractCurrentTariffEnum.BASE:
-                return "mdi:sort-calendar-today"
-            if current == EnergyContractCurrentTariffEnum.PEAK:
-                return "mdi:sort-calendar-descending"
-            if current == EnergyContractCurrentTariffEnum.OFF_PEAK:
-                return "mdi:sort-calendar-ascending"
-            return "mdi:calendar-blank-outline"
-        return "mdi:calendar-minus"
-
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator, without waiting for the next minute."""

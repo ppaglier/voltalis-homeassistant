@@ -115,6 +115,19 @@ async def test_integration_unload(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
+async def test_service_actions_stay_registered_without_any_loaded_entry(fixture: HomeAssistantFixture) -> None:
+    """Otherwise Home Assistant reports the automations that use them as invalid."""
+
+    assert await fixture.hass.config_entries.async_unload(fixture.get_config_entry().entry_id)
+
+    assert set(fixture.hass.services.async_services_for_domain(DOMAIN)) == {
+        "set_manual_mode",
+        "disable_manual_mode",
+        "set_quick_boost",
+    }
+
+
+@pytest.mark.e2e
 async def test_options_flow_reloads_the_entry(fixture: HomeAssistantFixture) -> None:
     """Saving the options reloads the entry (OptionsFlowWithReload, there is no update listener)."""
 

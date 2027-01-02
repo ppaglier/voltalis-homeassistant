@@ -14,7 +14,6 @@ class VoltalisSystemCaptureLoadSheddingButton(VoltalisSystemEntity, ButtonEntity
     """
 
     _attr_translation_key = "system_capture_load_shedding"
-    _attr_icon = "mdi:text-box-search-outline"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, entry: VoltalisConfigEntry) -> None:

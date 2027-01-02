@@ -22,8 +22,10 @@ flowchart LR
 custom_components/voltalis/
 ├── __init__.py, config_flow.py, const.py
 ├── climate.py, sensor.py, select.py, switch.py, water_heater.py, button.py   # platforms: create entities
+├── diagnostics.py             # file downloaded by the user to report an issue
 ├── apps/home_assistant/
 │   ├── home_assistant_module.py   # builds everything, setup / unload
+│   ├── services.py                # service actions, registered once by async_setup
 │   ├── coordinators/              # polling, one per data type
 │   ├── entities/                  # device, system and energy-contract entities
 │   ├── load_shedding/             # stop of the load shedding and its cooldown
@@ -113,7 +115,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
   - on a 401, logs in again and retries **once**. Requests refused at the same time share one login, and its failure. Refused credentials are not sent again for `REFUSED_LOGIN_DELAY` (15 minutes), so that a wrong password does not lock the account;
   - gives up after `REQUEST_TIMEOUT` (60 seconds). An answer that is not valid JSON, or a login without token, is an `HttpClientException` like the network errors.
 - `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
-  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid, or if the invalid one is a contract or an enabled program: without it, the site would look like a site that has none. A device left out during the setup gets its entities at the next reload. Error messages never contain the values, which are personal data;
+  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid, or if the invalid one is a contract or an enabled program: without it, the site would look like a site that has none. A device left out during the setup gets its entities once its data are valid. Error messages never contain the values, which are personal data;
   - converts the DTOs into domain models;
   - turns HTTP and validation errors into `Voltalis*Exception`.
 - Endpoints are listed in [voltalis-api.md](voltalis-api.md).
@@ -126,13 +128,14 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 
 `VoltalisHomeAssistantModule.async_setup_entry` runs these steps in order:
 
-1. log in on the entry's site (`entry.data["site_id"]`, or the account default site for older entries), then read the account sites (`check_site`). A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow). A stored site that is no longer on the account raises `ConfigEntryError` (retrying cannot help); an invalid `/api/account/me` answer raises `ConfigEntryNotReady`;
+1. log in on the entry's site (`entry.data["site_id"]`, or the account default site for older entries), then read the account sites (`check_site`). A connection error raises `ConfigEntryNotReady` (Home Assistant retries later); invalid credentials raise `ConfigEntryAuthFailed` (Home Assistant starts the reauth flow). A stored site that is no longer on the account raises `ConfigEntryError` (retrying cannot help) and creates a repair issue, deleted by the next successful setup or with the entry; an invalid `/api/account/me` answer raises `ConfigEntryNotReady`;
 2. store the module, the `site_id` and whether the account has several sites in `entry.runtime_data`. With several sites, the system device is named `Voltalis ({site_id})` and its entity IDs start with `voltalis_{site_id}_`, so the sites do not get the same names. An entry created before multi-site support has no `site_id`: the default site is stored in `entry.data` and its unique ID becomes `{username}_{site_id}`, like the entries added since (kept as is if another entry already uses it). Its title becomes `{username} ({site_id})` if it was still the default one (the username);
 3. create the coordinators and run their first refresh in parallel;
 4. migrate legacy unique IDs;
 5. set up the platforms;
 6. remove devices that have no entities left;
-7. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
+7. reload the entry later if the site gets its first contract, or one of another type, as its sensors differ;
+8. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
 
 If a step fails, the module stops what it started and logs out: Home Assistant does not unload an entry whose setup failed.
 
@@ -168,7 +171,15 @@ The last two follow the clock (`async_track_time_change`) rather than an interva
 
 An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
 
-Entities read from their coordinator and write through a handler. Every action runs inside `VoltalisBaseEntity._async_voltalis_action`: it turns the library exceptions into a translated `HomeAssistantError`, then refreshes the coordinator at once, also after a failure: the next action is built from its data. `async_request_refresh` is not enough, as it can wait 10 seconds. An action whose result must be kept even when its caller is cancelled (an automation that restarts) runs in `RunningActions.async_run`, like the refresh itself: a cancelled refresh makes every entity of the coordinator unavailable. The unload waits for these actions before it removes the entities. Voltalis does not know the away mode of a water heater: the entity restores it with `RestoreEntity`. The energy contract entities follow the current contract of the site, whose id changes when it is replaced. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`): do not use `update_before_add`, which would request the same data again for each entity. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+Entities read from their coordinator and write through a handler. Every action runs inside `VoltalisBaseEntity._async_voltalis_action`: it turns the library exceptions into a translated `HomeAssistantError`, then refreshes the coordinator at once, also after a failure: the next action is built from its data. `async_request_refresh` is not enough, as it can wait 10 seconds. An action whose result must be kept even when its caller is cancelled (an automation that restarts) runs in `RunningActions.async_run`, like the refresh itself: a cancelled refresh makes every entity of the coordinator unavailable. The unload waits for these actions before it removes the entities. Voltalis does not know the away mode of a water heater: the entity restores it with `RestoreEntity`. The energy contract entities follow the current contract of the site, whose id changes when it is replaced. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`): do not use `update_before_add`, which would request the same data again for each entity. `services.py` registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` actions in `async_setup`, not with the climate platform: Home Assistant can then check the automations that use them when no entry is loaded.
+
+**Errors shown to the user** are translated: raise a Home Assistant exception with a `translation_key` of the `exceptions` section of `strings.json`, never with a text only. **Icons** are in `icons.json`, by translation key and state, never in the entities.
+
+**Devices added and removed.** The platforms create the entities of the devices with `async_add_device_entities`, which listens to the coordinator and adds those of a new device. A device that Voltalis no longer returns keeps its entities, unavailable. It is not deleted automatically: it can also be missing because its data are invalid, and the user would lose its settings. `async_remove_config_entry_device` lets the user delete it, and only it.
+
+### Diagnostics
+
+`diagnostics.py` returns the options of the entry, and the last data and error of each coordinator. Users share this file publicly: `TO_REDACT` hides the personal fields. Add any new personal field of a domain model to it. The message of an error is only kept for the exceptions of the library, which never hold the values of Voltalis.
 
 ### Load shedding stop
 

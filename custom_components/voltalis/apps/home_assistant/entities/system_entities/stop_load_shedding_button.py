@@ -25,7 +25,6 @@ class VoltalisSystemStopLoadSheddingButton(VoltalisSystemEntity, ButtonEntity): 
     """
 
     _attr_translation_key = "system_stop_load_shedding"
-    _attr_icon = "mdi:transmission-tower-off"
 
     def __init__(self, entry: VoltalisConfigEntry) -> None:
         """Initialize the button entity."""

@@ -14,6 +14,9 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
     VoltalisSystemEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.apps.home_assistant.entities.device_entities.add_device_entities import (
+    async_add_device_entities,
+)
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_device_current_mode_sensor import (  # noqa: E501
     VoltalisDeviceCurrentModeSensor,
 )
@@ -47,6 +50,7 @@ from custom_components.voltalis.apps.home_assistant.entities.system_entities.liv
 from custom_components.voltalis.apps.home_assistant.entities.system_entities.stop_load_shedding_available_at_sensor import (  # noqa: E501
     VoltalisSystemStopLoadSheddingAvailableAtSensor,
 )
+from custom_components.voltalis.lib.application.devices_management.dtos.device_dto import DeviceDto
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 # Limit parallel updates (the DataUpdateCoordinator already centralizes calls)
@@ -61,8 +65,6 @@ async def async_setup_entry(
     """Set up Voltalis sensors from a config entry."""
 
     voltalis_home_assistant_module = entry.runtime_data.voltalis_home_assistant_module
-    device_coordinator = voltalis_home_assistant_module.device_coordinator
-    health_coordinator = voltalis_home_assistant_module.device_health_coordinator
     energy_contract_coordinator = voltalis_home_assistant_module.energy_contract_coordinator
 
     energy_contract_sensors: list[VoltalisEnergyContractEntity] = []
@@ -88,14 +90,19 @@ async def async_setup_entry(
         system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "peak"))
         system_sensors.append(VoltalisSystemEnergyDailySensor(entry, "off-peak"))
 
-    device_sensors: list[VoltalisDeviceEntity] = []
-    for device in device_coordinator.data.values():
-        # Create the energy sensor for each device
-        device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, None))
+    all_entities: dict[str, VoltalisBaseEntity] = {
+        sensor.unique_internal_name: sensor for sensor in (energy_contract_sensors + system_sensors)
+    }
+    async_add_entities(all_entities.values())
+    voltalis_home_assistant_module.logger.info(
+        "Added %s Voltalis sensor entities: %s",
+        len(all_entities),
+        list(all_entities.keys()),
+    )
 
-        # Create the connected sensor for each device (if status is available)
-        if health_coordinator.data.get(device.id) is not None:
-            device_sensors.append(VoltalisDeviceHealthStatusSensor(entry, device))
+    def create_device_sensors(device: DeviceDto) -> list[VoltalisDeviceEntity]:
+        # Create the energy sensor for each device
+        device_sensors: list[VoltalisDeviceEntity] = [VoltalisDeviceEnergyDailySensor(entry, device, None)]
 
         if device.programming.mode is not None:
             device_sensors.append(VoltalisDeviceCurrentModeSensor(entry, device))
@@ -104,16 +111,18 @@ async def async_setup_entry(
         if device.programming.prog_type is not None:
             device_sensors.append(VoltalisDeviceProgrammingSensor(entry, device))
 
+        # A contract of another type reloads the entry
         if current_contract is not None and (current_contract.type == EnergyContractTypeEnum.PEAK_OFF_PEAK):
             device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, "peak"))
             device_sensors.append(VoltalisDeviceEnergyDailySensor(entry, device, "off-peak"))
 
-    all_entities: dict[str, VoltalisBaseEntity] = {
-        sensor.unique_internal_name: sensor for sensor in (energy_contract_sensors + system_sensors + device_sensors)
-    }
-    async_add_entities(all_entities.values())
-    voltalis_home_assistant_module.logger.info(
-        "Added %s Voltalis sensor entities: %s",
-        len(all_entities),
-        list(all_entities.keys()),
+        return device_sensors
+
+    async_add_device_entities(entry=entry, async_add_entities=async_add_entities, create_entities=create_device_sensors)
+    # Create the connected sensor for each device (if status is available)
+    async_add_device_entities(
+        entry=entry,
+        async_add_entities=async_add_entities,
+        create_entities=lambda device: [VoltalisDeviceHealthStatusSensor(entry, device)],
+        required_coordinator=voltalis_home_assistant_module.device_health_coordinator,
     )

@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 import probatio
 from homeassistant import config_entries
@@ -9,7 +9,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pydantic import SecretStr
 
-from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import get_default_entry_title
+from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
+    VoltalisConfigEntry,
+    get_default_entry_title,
+)
 from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
 from custom_components.voltalis.const import (
     CONF_CLIMATE_MAX_TEMP,
@@ -60,38 +63,11 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     class ConnectionError(ConfigFlowError):
         """Raised when unable to connect to the Voltalis API."""
 
-    def __init__(
-        self,
-        *,
-        client: VoltalisClientAiohttp | None = None,
-    ) -> None:
-        self.__client = client
-
+    def __init__(self) -> None:
         # Data kept between the "user" step and the "site" step
-        self.__username: str | None = None
-        self.__password: SecretStr | None = None
+        self.__username = ""
+        self.__password = SecretStr("")
         self.__available_sites: dict[str, VoltalisSiteDto] = {}
-
-    def __get_username_input(self, input: dict | None) -> str | None:
-        """Extract username from config entry data."""
-        if input is None:
-            return None
-        username = input.get("username")
-        if isinstance(username, str):
-            return username
-        return None
-
-    def __get_password_input(self, input: dict | None) -> SecretStr | None:
-        """Extract password from config entry data."""
-        if input is None:
-            return None
-
-        password = input.get("password")
-        if isinstance(password, SecretStr):
-            return password
-        elif isinstance(password, str):
-            return SecretStr(password)
-        return None
 
     def __get_schema(self, username: str | None = None) -> probatio.Schema:
         """Get the schema for the user input form."""
@@ -103,25 +79,17 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
 
-    async def __get_client(self) -> VoltalisClientAiohttp:
-        """Get or create the Voltalis client."""
-
-        if self.__client is not None:
-            return self.__client
-        # Client can't be provided if the config flow is instantiated by Home Assistant so we create a new one here
-        return VoltalisClientAiohttp(
-            session=async_get_clientsession(self.hass),
-            base_url=VOLTALIS_API_BASE_URL,
-            logger=VoltalisHomeAssistantModule.LOGGER,
-        )
-
-    async def __validate_input(self, *, username: str | None, password: SecretStr | None) -> list[VoltalisSiteDto]:
+    async def __validate_input(self, *, username: str, password: SecretStr) -> list[VoltalisSiteDto]:
         """Validate provided user input and return the sites of the account."""
 
         if not username or not password:
             raise self.ConfigFlowError("missing_fields")
 
-        client = await self.__get_client()
+        client = VoltalisClientAiohttp(
+            session=async_get_clientsession(self.hass),
+            base_url=VOLTALIS_API_BASE_URL,
+            logger=VoltalisHomeAssistantModule.LOGGER,
+        )
 
         try:
             await client.login(
@@ -158,8 +126,8 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def __async_validate(
         self,
         *,
-        username: str | None,
-        password: SecretStr | None,
+        username: str,
+        password: SecretStr,
         errors: dict[str, str],
     ) -> list[VoltalisSiteDto]:
         """Validate the input and fill the errors dict. Return the sites of the account."""
@@ -172,8 +140,6 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors["base"] = "cannot_connect"
         except self.ConfigFlowError as err:
             errors["base"] = str(err)
-        except Exception:
-            errors["base"] = "unknown"
         return []
 
     @staticmethod
@@ -209,12 +175,12 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __create_site_entry(self, site: VoltalisSiteDto) -> config_entries.ConfigFlowResult:
         """Create the config entry for the given site."""
 
-        username = cast(str, self.__username)
+        username = self.__username
         return self.async_create_entry(
             title=get_default_entry_title(username=username, site_id=site.id),
             data={
                 "username": username,
-                "password": cast(SecretStr, self.__password).get_secret_value(),
+                "password": self.__password.get_secret_value(),
                 CONF_SITE_ID: site.id,
             },
         )
@@ -223,17 +189,16 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the initial step of the config flow."""
         errors: dict[str, str] = {}
 
-        username = self.__get_username_input(user_input)
-        password = self.__get_password_input(user_input)
-
         if user_input is not None:
+            username: str = user_input["username"]
+            password = SecretStr(user_input["password"])
             sites = await self.__async_validate(username=username, password=password, errors=errors)
 
             if not errors:
                 self.__username = username
                 self.__password = password
 
-                configured_site_ids = self.__get_configured_site_ids(username=cast(str, username), sites=sites)
+                configured_site_ids = self.__get_configured_site_ids(username=username, sites=sites)
                 self.__available_sites = {site.id: site for site in sites if site.id not in configured_site_ids}
 
                 if not self.__available_sites:
@@ -276,15 +241,14 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Shared logic for the reconfigure and reauth steps: update credentials and keep the selected site."""
         errors: dict[str, str] = {}
 
-        username = self.__get_username_input(user_input)
-        password = self.__get_password_input(user_input)
-
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
         if entry is None:
             # Removed while the form was open
             return self.async_abort(reason="entry_removed")
 
         if user_input is not None:
+            username: str = user_input["username"]
+            password = SecretStr(user_input["password"])
             sites = await self.__async_validate(username=username, password=password, errors=errors)
 
             site_id = entry.data.get(CONF_SITE_ID)
@@ -296,20 +260,18 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 not errors
                 and site_id is None
                 and self.__get_default_site_id(sites)
-                in self.__get_configured_site_ids(
-                    username=cast(str, username), sites=sites, ignored_entry_id=entry.entry_id
-                )
+                in self.__get_configured_site_ids(username=username, sites=sites, ignored_entry_id=entry.entry_id)
             ):
                 errors["base"] = "site_already_configured"
 
             if not errors:
                 return self.async_update_reload_and_abort(
                     entry,
-                    title=self.__get_updated_title(entry=entry, username=cast(str, username)),
+                    title=self.__get_updated_title(entry=entry, username=username),
                     data={
                         **entry.data,
                         "username": username,
-                        "password": cast(SecretStr, password).get_secret_value(),
+                        "password": password.get_secret_value(),
                     },
                     reason=success_reason,
                 )
@@ -320,7 +282,7 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    def __get_updated_title(self, *, entry: config_entries.ConfigEntry, username: str) -> str:
+    def __get_updated_title(self, *, entry: VoltalisConfigEntry, username: str) -> str:
         """Follow the new username in the title, unless the user renamed the entry."""
 
         old_username = entry.data["username"]
@@ -363,14 +325,14 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
+    def async_get_options_flow(config_entry: VoltalisConfigEntry) -> config_entries.OptionsFlow:
         return VoltalisOptionsFlowHandler(config_entry)
 
 
 class VoltalisOptionsFlowHandler(config_entries.OptionsFlowWithReload):
     """Options flow for Voltalis."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
+    def __init__(self, config_entry: VoltalisConfigEntry) -> None:
         self._config_entry = config_entry
 
     async def async_step_init(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:

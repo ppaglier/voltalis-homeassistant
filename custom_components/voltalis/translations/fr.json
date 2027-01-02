@@ -268,6 +268,30 @@
     },
     "program_not_found": {
       "message": "Le programme {program} n'existe plus."
+    },
+    "invalid_credentials": {
+      "message": "Voltalis a refusé les identifiants."
+    },
+    "cannot_connect": {
+      "message": "Impossible de se connecter à l'API Voltalis."
+    },
+    "invalid_answer": {
+      "message": "Réponse inattendue de l'API Voltalis."
+    },
+    "api_unavailable": {
+      "message": "L'API Voltalis est indisponible."
+    },
+    "update_failed": {
+      "message": "Les données Voltalis n'ont pas pu être mises à jour : {error}"
+    },
+    "site_not_found": {
+      "message": "Le site {site_id} n'est plus disponible sur ce compte Voltalis. Supprimez cette entrée, ou reconfigurez-la avec un compte qui gère ce site."
+    },
+    "no_sites": {
+      "message": "Aucun site trouvé pour ce compte Voltalis."
+    },
+    "manual_setting_not_supported": {
+      "message": "Cet appareil ne prend pas en charge les réglages manuels."
     }
   },
   "services": {
@@ -306,6 +330,12 @@
           "description": "Combien de temps booster le chauffage (en heures, décimales acceptées, par ex. 0.5 pour 30 min). La valeur par défaut est 2 heures."
         }
       }
+    }
+  },
+  "issues": {
+    "site_not_found": {
+      "title": "Le site de {title} est introuvable",
+      "description": "Le compte Voltalis de l'entrée {title} ne gère plus son site : ses appareils sont indisponibles.\n\nSi vous avez changé de compte, reconfigurez l'entrée avec le compte qui gère ce site. Sinon, supprimez l'entrée."
     }
   }
 }

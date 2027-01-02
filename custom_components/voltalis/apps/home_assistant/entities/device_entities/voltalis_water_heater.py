@@ -69,19 +69,6 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         return device if device else self._device
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.__current_operation
-        if current is not None:
-            if current == WaterHeaterCurrentOperationEnum.ON:
-                return "mdi:water-boiler"
-            if current == WaterHeaterCurrentOperationEnum.OFF:
-                return "mdi:water-boiler-off"
-            if current == WaterHeaterCurrentOperationEnum.AUTO:
-                return "mdi:water-boiler-auto"
-        return "mdi:water-boiler-alert"
-
     # ------------------------------------------------------------------
     # Operation mode handling
     # ------------------------------------------------------------------

@@ -16,8 +16,8 @@
 [release-badge]: https://img.shields.io/github/v/release/ppaglier/voltalis-homeassistant?label=release&sort=semver&logo=github
 [release-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
 <!-- Integration quality -->
-[integration-quality-badge]: https://img.shields.io/badge/quality-silver-c0c0c0
-[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-silver
+[integration-quality-badge]: https://img.shields.io/badge/quality-platinum-e5e4e2
+[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-platinum
 <!-- Integration active instalations -->
 [integration-active-instalations-badge]: https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=%24.voltalis.total&color=brightgreen&label=active%20instalations&logo=homeassistant
 [integration-active-instalations-link]: https://analytics.home-assistant.io/custom_integrations.json
@@ -71,6 +71,16 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - **Program Selector**: Select global programs that apply to all devices (No Program, Long Leave, Short Leave, Boost)
 - **Device Switch**: Turn devices on or off
 - **Load Shedding Pause**: Stop a Voltalis load shedding for 6 hours, at most once every 12 hours
+
+### Use Cases
+
+- **Lower your bill**: switch to eco mode during peak hours, with the current tariff sensor as a trigger
+- **Heat when it matters**: boost the bathroom before you wake up, or the living room when you come home
+- **Leave without thinking about it**: select the "Long Leave" program when the alarm is armed for the holidays
+- **Follow your consumption**: compare your heaters in the Energy dashboard, hour by hour, with their cost
+- **Be warned**: get a notification when a device loses its connection to Voltalis
+
+See [Usage in Automations](#usage-in-automations) for examples.
 
 ## Installation
 
@@ -433,10 +443,7 @@ The integration also provides sensors related to your energy contract. `<contrac
   - **Type**: Price sensor
   - **Unit**: € (Euro) per kWh
   - **Description**: Shows the current price per kWh based on the current tariff
-  - **Icon**: Changes dynamically based on the current pricing mode
-    - Base: `mdi:gauge`
-    - Peak: `mdi:gauge-full`
-    - Off-Peak: `mdi:gauge-low`
+  - **Icon**: `mdi:currency-eur`
   - **Update Frequency**: Every 1 minute (updates automatically when switching between peak/off-peak)
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
@@ -538,13 +545,28 @@ The integration also provides sensors related to your energy contract. `<contrac
   - **Availability**: only exists when the [**Log Level**](#advanced-settings) option of the entry is `debug`
 </details>
 
+## How Data Is Updated
+
+The integration asks the Voltalis servers for the data at regular intervals: they do not send anything by themselves.
+
+| Data | Update |
+|---|---|
+| Devices, connection status, programs | Every minute, and right after each action |
+| Live power | Every 10 minutes |
+| Energy | Every hour, at the fifth minute |
+| Energy contract | Every day |
+
+- A change made in the Voltalis application therefore appears within one minute.
+- A device added to your Voltalis account appears by itself within one minute. Its connection status is added once Voltalis gives it, and its energy at the next hour.
+- If you turn off **Enable polling for changes** in the system options of the entry, use the `homeassistant.update_entity` action to update the data. Do not do it more often than the table above: Voltalis could limit your account.
+
 ## Energy Dashboard
 
 The integration publishes hourly **statistics** for the Home Assistant Energy dashboard, including up to one year of history. They are statistics, not entities: look for them by name in the dashboard settings.
 
 | Statistic | Content |
 |---|---|
-| `Voltalis energy` (and `(peak)` / `(off-peak)`) | Energy of the whole home, per hour (Wh) |
+| `Voltalis energy` (and `(peak)` / `(off-peak)`) | Energy of all your Voltalis devices, per hour (Wh) |
 | `Voltalis energy cost` (and `(peak)` / `(off-peak)`) | Cost of that energy, per hour (€), at your contract's current prices |
 | `<device> energy` (and `(peak)` / `(off-peak)`) | Energy of each device, per hour (Wh) |
 
@@ -572,8 +594,16 @@ If your devices are not appearing:
 
 1. Make sure your devices are properly configured in the Voltalis mobile app
 2. Check that your devices are online and connected in the Voltalis app
-3. Try restarting Home Assistant
-4. If issues persist, check the Home Assistant logs for error messages
+3. Wait for a minute: new devices are added automatically
+4. If issues persist, check the Home Assistant logs for error messages: a device whose data are invalid is left out, with a warning
+
+### Removing an Old Device
+
+A device removed from your Voltalis account stays in Home Assistant, as unavailable: Voltalis can also leave it out for a while, and deleting it would lose its settings. To delete it, open its page in **Settings** > **Devices & Services**, then choose **⋮** > **Delete**. Home Assistant refuses to delete a device that Voltalis still returns.
+
+### The Site Was Not Found
+
+A repair in **Settings** tells you when your Voltalis account no longer manages the site of an entry, for example after a move. [Reconfigure](#reconfiguration) the entry with the account that manages this site, or remove the entry.
 
 ### Connection Issues
 
@@ -598,6 +628,15 @@ logger:
     custom_components.voltalis: debug
 ```
 
+### Downloading the Diagnostics
+
+To [report an issue](https://github.com/ppaglier/voltalis-homeassistant/issues), attach the diagnostics of the integration:
+
+1. Go to **Settings** > **Devices & Services** > **Voltalis**
+2. Next to your entry, choose **⋮** > **Download diagnostics**
+
+The file holds the options, the last data received from Voltalis and the last errors. Your credentials, your site number and the names of your devices, programs and contract are hidden. It still holds your energy of the day and the internal numbers of your devices: read it before you share it.
+
 ### Help Us Detect Load Shedding
 
 The integration cannot tell yet when a load shedding is in progress. If you notice one, you can help us find out:
@@ -607,6 +646,17 @@ The integration cannot tell yet when a load shedding is in progress. If you noti
 3. Download the full logs and copy the lines that contain `Load shedding capture`
 4. Read them again before sharing them: they contain the names of your devices and internal Voltalis identifiers, but neither your password nor your access token
 5. Post them in [issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
+
+## Known Limitations
+
+- **Energy is not real time**: Voltalis publishes each hour once it has ended. Only the live power is close to real time, for the whole site.
+- **Only the devices managed by Voltalis are measured**: the integration does not show the consumption of the rest of your home.
+- **A target temperature cannot exceed the physical thermostat** of the heater. See [Temperature Control Configuration](#important-temperature-control-configuration).
+- **The water heater cannot be forced to heat**: a peak/off-peak relay always has priority.
+- **Load shedding in progress is not detected**: Voltalis does not tell it.
+- **An internet connection is required**: the devices cannot be controlled locally.
+- **Costs use the current prices of your contract**, also for the imported history.
+- **During a temporary setting, a quick boost is limited** to 2°C above the default comfort temperature: Voltalis does not tell a boost from another temporary setting.
 
 ## Removal
 

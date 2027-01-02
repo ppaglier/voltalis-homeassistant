@@ -18,7 +18,6 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
     """Select entity for Voltalis system programs."""
 
     _attr_translation_key = "system_program"
-    _attr_icon = "mdi:calendar-clock"
 
     __none_program_option = "internal_program-none"
 

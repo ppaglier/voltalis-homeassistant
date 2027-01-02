@@ -9,7 +9,7 @@ from propcache.api import cached_property
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.const import DOMAIN
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisException
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisException, VoltalisManualSettingException
 
 
 class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any]]]):
@@ -41,6 +41,8 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
 
         try:
             yield
+        except VoltalisManualSettingException as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="manual_setting_not_supported") from err
         except VoltalisException as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

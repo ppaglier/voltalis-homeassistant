@@ -10,6 +10,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
     VoltalisConnectionException,
@@ -69,34 +70,57 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         self._was_unavailable = True
         # Each kind of error is logged once per outage: another one can hide behind the first
         if type(err) in self.__logged_errors:
-            return UpdateFailed("Voltalis API unavailable")
+            return UpdateFailed(
+                "Voltalis API unavailable", translation_domain=DOMAIN, translation_key="api_unavailable"
+            )
         self.__logged_errors.add(type(err))
 
         if self._voltalis_module.entry.state is ConfigEntryState.SETUP_IN_PROGRESS and isinstance(
             err, VoltalisException
         ):
             # Not logged here: each retry of the setup has new coordinators, and Home Assistant logs the reason once
-            return UpdateFailed(f"Voltalis error: {err}")
+            return UpdateFailed(
+                f"Voltalis error: {err}",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            )
 
         if isinstance(err, VoltalisAuthenticationException):
             self.logger.error("Voltalis authentication failed: %s", err)
-            return UpdateFailed("Authentication failed")
+            return UpdateFailed(
+                "Authentication failed", translation_domain=DOMAIN, translation_key="invalid_credentials"
+            )
 
         if isinstance(err, VoltalisConnectionException):
             # The Voltalis API cannot be reached: logged at info level (quality scale rule log-when-unavailable)
             self.logger.info("Voltalis connection error: %s", err)
-            return UpdateFailedUnreachable("Voltalis connection error")
+            return UpdateFailedUnreachable(
+                "Voltalis connection error", translation_domain=DOMAIN, translation_key="cannot_connect"
+            )
 
         if isinstance(err, VoltalisValidationException):
             self.logger.error("Voltalis data validation error: %s", err)
-            return UpdateFailed("Voltalis data validation error")
+            return UpdateFailed(
+                "Voltalis data validation error", translation_domain=DOMAIN, translation_key="invalid_answer"
+            )
 
         if isinstance(err, VoltalisException):
             self.logger.error("Voltalis API error: %s", err)
-            return UpdateFailed("Voltalis API error")
+            return UpdateFailed(
+                "Voltalis API error",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            )
 
         self.logger.exception("Unexpected error while updating Voltalis data")
-        return UpdateFailed(f"Unexpected error: {err}")
+        return UpdateFailed(
+            f"Unexpected error: {err}",
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            translation_placeholders={"error": str(err)},
+        )
 
     @abstractmethod
     async def _get_data(self) -> TData:

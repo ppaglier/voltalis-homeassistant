@@ -20,16 +20,6 @@ from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_v
     VoltalisProviderVoltalisApi,
 )
 
-PRESET_ICONS = {
-    "comfort": "mdi:home-thermometer",
-    "eco": "mdi:leaf",
-    "away": "mdi:snowflake-alert",
-    "temperature": "mdi:thermometer",
-    "on": "mdi:flash-outline",
-    "none": "mdi:power",
-    "auto": "mdi:autorenew",
-}
-
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
@@ -82,9 +72,6 @@ async def test_select_device_preset_change_option(
     # Verify the option is still valid
     state = fixture.get_entity_state(entity_id)
     fixture.compare_data(state.state, option_to_select)
-    # The icon follows the new option (it is a cached property)
-    if entity_id.endswith("_preset"):
-        assert state.attributes["icon"] == PRESET_ICONS[option_to_select]
 
 
 @pytest.mark.e2e

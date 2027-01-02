@@ -12,8 +12,8 @@
 [release-badge]: https://img.shields.io/github/v/release/ppaglier/voltalis-homeassistant?label=release&sort=semver&logo=github
 [release-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
 <!-- Integration quality -->
-[integration-quality-badge]: https://img.shields.io/badge/quality-silver-c0c0c0
-[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-silver
+[integration-quality-badge]: https://img.shields.io/badge/quality-platinum-e5e4e2
+[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-platinum
 <!-- Integration active instalations -->
 [integration-active-instalations-badge]: https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=%24.voltalis.total&color=brightgreen&label=active%20instalations&logo=homeassistant
 [integration-active-instalations-link]: https://analytics.home-assistant.io/custom_integrations.json
@@ -67,6 +67,16 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 - **Sélecteur de programme** : Sélectionnez des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost)
 - **Interrupteur d'appareil** : Activez ou désactivez les appareils
 - **Suspension du délestage** : Arrêtez un délestage Voltalis pour 6 heures, au maximum une fois toutes les 12 heures
+
+### Cas d'usage
+
+- **Réduire la facture** : passer en mode éco pendant les heures pleines, avec le capteur du tarif actuel comme déclencheur
+- **Chauffer au bon moment** : accélérer le chauffage de la salle de bain avant le réveil, ou du salon à votre retour
+- **Partir l'esprit tranquille** : sélectionner le programme « Absence longue » quand l'alarme est activée pour les vacances
+- **Suivre la consommation** : comparer vos radiateurs dans le tableau de bord Énergie, heure par heure, avec leur coût
+- **Être averti** : recevoir une notification quand un appareil perd sa connexion à Voltalis
+
+Des exemples se trouvent dans [Utilisation dans les automatisations](#utilisation-dans-les-automatisations).
 
 ## Installation
 
@@ -426,10 +436,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Capteur de prix
   - **Unité** : € (Euro) par kWh
   - **Description** : Affiche le prix actuel par kWh selon le tarif en cours
-  - **Icône** : Change dynamiquement en fonction du mode tarifaire actuel
-    - Base : `mdi:gauge`
-    - Heures pleines : `mdi:gauge-full`
-    - Heures creuses : `mdi:gauge-low`
+  - **Icône** : `mdi:currency-eur`
   - **Fréquence de mise à jour** : Chaque 1 minute
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
@@ -529,13 +536,28 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Disponibilité** : n'existe que si l'option [**Niveau de log**](#paramètres-avancés) de l'entrée est `debug`
 </details>
 
+## Mise à jour des données
+
+L'intégration demande les données aux serveurs de Voltalis à intervalles réguliers : ils n'envoient rien d'eux-mêmes.
+
+| Données | Mise à jour |
+|---|---|
+| Appareils, état de connexion, programmes | Chaque minute, et juste après chaque action |
+| Puissance en direct | Toutes les 10 minutes |
+| Énergie | Chaque heure, à la cinquième minute |
+| Contrat d'énergie | Chaque jour |
+
+- Un changement fait dans l'application Voltalis apparaît donc en moins d'une minute.
+- Un appareil ajouté à votre compte Voltalis apparaît tout seul en moins d'une minute. Son état de connexion est ajouté dès que Voltalis le fournit, et son énergie à l'heure suivante.
+- Si vous désactivez l'interrogation automatique dans les options système de l'entrée, utilisez l'action `homeassistant.update_entity` pour mettre à jour les données. Ne le faites pas plus souvent que dans le tableau ci-dessus : Voltalis pourrait limiter votre compte.
+
 ## Tableau de bord Énergie
 
 L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
 
 | Statistique | Contenu |
 |---|---|
-| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de toute la maison, par heure (Wh) |
+| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de tous vos appareils Voltalis, par heure (Wh) |
 | `Voltalis coût de l'énergie` (et `(heures pleines)` / `(heures creuses)`) | Coût de cette énergie, par heure (€), aux prix actuels de votre contrat |
 | `<appareil> énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de chaque appareil, par heure (Wh) |
 
@@ -563,8 +585,16 @@ Si vos appareils n'apparaissent pas :
 
 1. Assurez-vous que vos appareils sont correctement configurés dans l'application mobile Voltalis
 2. Vérifiez que vos appareils sont en ligne et connectés dans l'application Voltalis
-3. Essayez de redémarrer Home Assistant
-4. Si les problèmes persistent, consultez les journaux de Home Assistant pour les messages d'erreur
+3. Attendez une minute : les nouveaux appareils sont ajoutés automatiquement
+4. Si les problèmes persistent, consultez les journaux de Home Assistant pour les messages d'erreur : un appareil dont les données sont invalides est ignoré, avec un avertissement
+
+### Supprimer un ancien appareil
+
+Un appareil retiré de votre compte Voltalis reste dans Home Assistant, indisponible : Voltalis peut aussi l'omettre pendant un moment, et le supprimer ferait perdre ses réglages. Pour le supprimer, ouvrez sa page dans **Paramètres** > **Appareils et services**, puis choisissez **⋮** > **Supprimer**. Home Assistant refuse de supprimer un appareil que Voltalis renvoie encore.
+
+### Le site est introuvable
+
+Une réparation dans **Paramètres** vous prévient quand votre compte Voltalis ne gère plus le site d'une entrée, par exemple après un déménagement. [Reconfigurez](#reconfiguration) l'entrée avec le compte qui gère ce site, ou supprimez-la.
 
 ### Problèmes de connexion
 
@@ -589,6 +619,15 @@ logger:
     custom_components.voltalis: debug
 ```
 
+### Télécharger les diagnostics
+
+Pour [signaler un problème](https://github.com/ppaglier/voltalis-homeassistant/issues), joignez les diagnostics de l'intégration :
+
+1. Allez à **Paramètres** > **Appareils et services** > **Voltalis**
+2. À côté de votre entrée, choisissez **⋮** > **Télécharger les diagnostics**
+
+Le fichier contient les options, les dernières données reçues de Voltalis et les dernières erreurs. Vos identifiants, le numéro de votre site et les noms de vos appareils, programmes et contrat sont masqués. Il contient encore votre énergie du jour et les numéros internes de vos appareils : relisez-le avant de le partager.
+
 ### Nous aider à détecter le délestage
 
 L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous en remarquez un, vous pouvez nous aider :
@@ -598,6 +637,17 @@ L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous e
 3. Téléchargez les journaux complets et copiez les lignes qui contiennent `Load shedding capture`
 4. Relisez-les avant de les partager : elles contiennent les noms de vos appareils et des identifiants internes de Voltalis, mais ni votre mot de passe ni votre jeton d'accès
 5. Publiez-les dans l'[issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
+
+## Limites connues
+
+- **L'énergie n'est pas en temps réel** : Voltalis publie chaque heure une fois qu'elle est terminée. Seule la puissance en direct est proche du temps réel, pour tout le site.
+- **Seuls les appareils gérés par Voltalis sont mesurés** : l'intégration ne montre pas la consommation du reste du logement.
+- **Une température cible ne peut pas dépasser le thermostat physique** du radiateur. Voir [Configuration du contrôle de température](#important--configuration-du-contrôle-de-température).
+- **Le chauffe-eau ne peut pas être forcé à chauffer** : un relais heures pleines/heures creuses a toujours la priorité.
+- **Un délestage en cours n'est pas détecté** : Voltalis ne l'indique pas.
+- **Une connexion Internet est nécessaire** : les appareils ne peuvent pas être contrôlés en local.
+- **Les coûts utilisent les prix actuels de votre contrat**, y compris pour l'historique importé.
+- **Pendant un réglage temporaire, l'accélération rapide est limitée** à 2°C au-dessus de la température de confort par défaut : Voltalis ne distingue pas une accélération d'un autre réglage temporaire.
 
 ## Suppression
 

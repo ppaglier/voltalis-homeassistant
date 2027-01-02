@@ -1,7 +1,6 @@
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import callback
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
@@ -26,23 +25,6 @@ class VoltalisDeviceHealthStatusSensor(VoltalisDeviceEntity, SensorEntity):  # p
         """Initialize the sensor entity."""
         super().__init__(entry, device, entry.runtime_data.voltalis_home_assistant_module.device_health_coordinator)
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.native_value
-        if current is not None:
-            if current == DeviceHealthStatusEnum.OK:
-                return "mdi:check-network-outline"
-            if current == DeviceHealthStatusEnum.TEST_IN_PROGRESS:
-                return "mdi:console-network-outline"
-            if current == DeviceHealthStatusEnum.NO_CONSUMPTION:
-                return "mdi:minus-network-outline"
-            if current == DeviceHealthStatusEnum.COMM_ERROR:
-                return "mdi:help-network-outline"
-            if current == DeviceHealthStatusEnum.NOT_OK:
-                return "mdi:close-network-outline"
-        return "mdi:network-outline"
-
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -54,7 +36,7 @@ class VoltalisDeviceHealthStatusSensor(VoltalisDeviceEntity, SensorEntity):  # p
             return
 
         self._attr_native_value = device_health.status
-        # The base class invalidates cached properties (such as the icon), then writes the state
+        # The base class invalidates cached properties, then writes the state
         super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------

@@ -217,6 +217,14 @@ class VoltalisClimate(ClimateEntity):
 
 Entities are tested with **E2E tests** using HomeAssistantFixture.
 
+A new entity also needs its name in `strings.json` and `translations/`, and its icon in `icons.json`.
+
+### Quality scale
+
+`quality_scale.yaml` tells which [rules of Home Assistant](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+the integration follows. Update it with any change that affects a rule, and check the official list from time to time:
+rules are added to it.
+
 ### Fixtures
 
 Test fixtures provide DRY, readable test setup:

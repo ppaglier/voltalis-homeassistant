@@ -13,7 +13,6 @@ class VoltalisSystemStopLoadSheddingAvailableAtSensor(VoltalisSystemEntity, Sens
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_translation_key = "system_stop_load_shedding_available_at"
-    _attr_icon = "mdi:timer-lock-open-outline"
 
     def __init__(self, entry: VoltalisConfigEntry) -> None:
         """Initialize the sensor entity."""

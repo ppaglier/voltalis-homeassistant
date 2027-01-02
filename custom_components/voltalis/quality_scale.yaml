@@ -3,14 +3,22 @@ rules:
   action-setup: done
   appropriate-polling: done
   brands: done
-  common-modules: done
+  common-modules:
+    status: done
+    comment: The coordinators and the base entities have their own folders in apps/home_assistant
   config-flow-test-coverage: done
   config-flow: done
   dependency-transparency: done
   docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration does not provide any condition
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration does not provide any trigger
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
@@ -33,9 +41,7 @@ rules:
 
   # Gold
   devices: done
-  diagnostics:
-    status: todo
-    comment: There is no diagnostics platform yet
+  diagnostics: done
   discovery-update-info:
     status: exempt
     comment: Integration does not support discovery
@@ -49,20 +55,20 @@ rules:
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done
-  dynamic-devices:
-    status: todo
-    comment: A new device needs a reload of the integration
+  dynamic-devices: done
   entity-category: done
   entity-device-class: done
   entity-disabled-by-default: done
   entity-translations: done
-  exception-translations: todo
+  exception-translations: done
   icon-translations: done
   reconfiguration-flow: done
-  repair-issues: todo
+  repair-issues: done
   stale-devices:
-    status: exempt
-    comment: Devices are managed by Voltalis API, no stale device handling needed
+    status: done
+    comment: >-
+      The user deletes them: a device can also be missing because Voltalis returned invalid data, so the integration
+      cannot be sure that it was removed
 
   # Platinum
   async-dependency: done

@@ -16,7 +16,6 @@ class VoltalisEnergyContractKwhPriceSensor(VoltalisEnergyContractEntity, SensorE
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"
-    _attr_icon = "mdi:currency-eur"
 
     def __init__(
         self,

@@ -1,6 +1,7 @@
 """Tests for the Voltalis config flow."""
 
 from collections.abc import AsyncGenerator
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant import config_entries
@@ -10,6 +11,13 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+)
+from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
+from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_site import VoltalisSiteDto
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 
 
 @pytest.mark.e2e
@@ -238,6 +246,38 @@ async def test_step_reconfigure_title_follows_new_username(
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize(
+    ("current_title", "expected_title"),
+    # The site is added to the default title at the next setup
+    [("test@example.com", "new@example.com (1)"), ("My home", "My home")],
+)
+async def test_step_reconfigure_title_of_a_legacy_entry(
+    fixture: HomeAssistantFixture, current_title: str, expected_title: str
+) -> None:
+    """Test that an entry created before multi-site support also follows a new username."""
+
+    fixture.voltalis_server.given_login_ok()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title=current_title,
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    result = await fixture.hass.config_entries.flow.async_configure(
+        init_result["flow_id"], user_input={**CREDENTIALS, "username": "new@example.com"}
+    )
+    await fixture.hass.async_block_till_done(True)
+
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == expected_title
+
+
+@pytest.mark.e2e
 async def test_step_reconfigure_site_not_found(fixture: HomeAssistantFixture) -> None:
     """Test that reconfiguring with an account that no longer has the site shows an error."""
 
@@ -291,6 +331,77 @@ async def test_form_errors(
     # because HTTP 500 errors from a real server become HttpClientException which maps to "cannot_connect"
     expected_error = "cannot_connect" if exception_type == "unknown" else exception_type
     assert result["errors"]["base"] == expected_error
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "error,expected_error",
+    [
+        (VoltalisAuthenticationException("refused"), "invalid_auth"),
+        (HttpClientException("down"), "cannot_connect"),
+        (VoltalisSiteNotFoundException("none"), "no_sites"),
+        (ValueError("bug"), "unknown"),
+    ],
+)
+async def test_form_recovers_from_an_error(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, error: Exception, expected_error: str
+) -> None:
+    """The user can submit the same form again once the cause is fixed."""
+
+    fixture.voltalis_server.given_login_ok()
+    with monkeypatch.context() as context:
+        context.setattr(VoltalisClientAiohttp, "login", AsyncMock(side_effect=error))
+        result = await _start_user_flow(fixture)
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": expected_error}
+
+    result2 = await fixture.hass.config_entries.flow.async_configure(result["flow_id"], user_input=CREDENTIALS)
+
+    assert result2["type"] == FlowResultType.CREATE_ENTRY
+    assert result2["result"].unique_id == "test@example.com_1"
+
+
+@pytest.mark.e2e
+async def test_form_refuses_an_account_that_lost_its_sites(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The login uses the default site: the list can only be empty if it changed in between."""
+
+    fixture.voltalis_server.given_login_ok()
+    site = VoltalisSiteDto.model_validate({"id": "1", "default": True})
+    monkeypatch.setattr(VoltalisClientAiohttp, "get_sites", AsyncMock(side_effect=[[site], []]))
+
+    result = await _start_user_flow(fixture)
+
+    assert result["errors"] == {"base": "no_sites"}
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("field", ["username", "password"])
+async def test_form_refuses_an_empty_field(fixture: HomeAssistantFixture, field: str) -> None:
+    """Home Assistant only checks that the fields are present."""
+
+    init_result = await fixture.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await fixture.hass.config_entries.flow.async_configure(
+        init_result["flow_id"], user_input={**CREDENTIALS, field: ""}
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "missing_fields"}
+
+
+@pytest.mark.e2e
+async def test_form_accepts_an_account_whose_logout_fails(fixture: HomeAssistantFixture) -> None:
+    """The credentials were checked: the session ends by itself."""
+
+    fixture.voltalis_server.given_login_ok()
+    fixture.voltalis_server.given_logout_failure()
+
+    result = await _start_user_flow(fixture)
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.e2e

@@ -17,9 +17,6 @@ from custom_components.voltalis.lib.application.energy_contracts.queries.get_ene
     GetEnergyContractKwhCurrentPriceQuery,
 )
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
-from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
-    EnergyContractCurrentTariffEnum,
-)
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 
@@ -29,7 +26,6 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"
     _attr_translation_key = "energy_contract_kwh_current_price"
-    _attr_icon = "mdi:currency-eur"
 
     def __init__(
         self,
@@ -41,20 +37,7 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             entry, energy_contract, entry.runtime_data.voltalis_home_assistant_module.energy_contract_coordinator
         )
         self.__date_provider = self._voltalis_module.date_provider
-        self.__current_mode: EnergyContractCurrentTariffEnum | None = None
         self.__unsub: Callable | None = None
-
-    @property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.__current_mode
-        if current is not None:
-            if current == EnergyContractCurrentTariffEnum.PEAK:
-                return "mdi:gauge-full"
-            if current == EnergyContractCurrentTariffEnum.OFF_PEAK:
-                return "mdi:gauge-low"
-            return "mdi:gauge"
-        return "mdi:gauge-empty"
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -85,11 +68,8 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             )
         )
 
-        has_new_mode = self.__current_mode != current_mode
-        self.__current_mode = current_mode
-
         # Without a price, the state becomes unknown: the price of the other tariff would be wrong
-        if self._attr_native_value == new_value and not has_new_mode:
+        if self._attr_native_value == new_value:
             return
 
         self._attr_native_value = new_value

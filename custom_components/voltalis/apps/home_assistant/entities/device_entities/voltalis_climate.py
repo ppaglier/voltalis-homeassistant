@@ -258,7 +258,11 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         """Convert a Home Assistant preset to a library preset, rejecting unknown values."""
         preset = PRESET_FROM_HA.get(preset_mode)
         if preset is None:
-            raise HomeAssistantError(f"Unknown preset mode: {preset_mode}")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="mode_not_supported",
+                translation_placeholders={"mode": preset_mode, "modes": ", ".join(PRESET_FROM_HA)},
+            )
         return preset
 
     # ------------------------------------------------------------------
@@ -358,7 +362,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         device = self._current_device
 
         if device.manual_setting is None:
-            raise HomeAssistantError(f"Device {device.id} does not support manual settings")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="manual_setting_not_supported")
 
         # Some devices only have the "on" mode
         has_comfort = DeviceModeEnum.COMFORT in device.available_modes

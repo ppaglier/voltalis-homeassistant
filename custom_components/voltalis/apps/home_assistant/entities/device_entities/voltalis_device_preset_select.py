@@ -1,7 +1,6 @@
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.converters import (
     PRESET_FROM_HA,
@@ -11,6 +10,7 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
     VoltalisDeviceEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.application.devices_management.commands.set_device_preset_command import (
     SetDevicePresetCommand,
 )
@@ -22,7 +22,6 @@ from custom_components.voltalis.lib.application.devices_management.queries.get_d
     GetDevicePresetsQuery,
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
-from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 
 
 class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -47,27 +46,6 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         return device if device else self._device
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = PRESET_FROM_HA.get(self.current_option) if self.current_option is not None else None
-        if current is not None:
-            if current == DeviceCurrentPresetEnum.COMFORT:
-                return "mdi:home-thermometer"
-            if current == DeviceCurrentPresetEnum.ECO:
-                return "mdi:leaf"
-            if current == DeviceCurrentPresetEnum.AWAY:
-                return "mdi:snowflake-alert"
-            if current == DeviceCurrentPresetEnum.TEMPERATURE:
-                return "mdi:thermometer"
-            if current == DeviceCurrentPresetEnum.ON:
-                return "mdi:flash-outline"
-            if current == DeviceCurrentPresetEnum.OFF:
-                return "mdi:power"
-            if current == DeviceCurrentPresetEnum.AUTO:
-                return "mdi:autorenew"
-        return "mdi:playlist-edit"
-
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
@@ -86,7 +64,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         )
 
         self._attr_current_option = PRESET_TO_HA[current_preset] if current_preset is not None else None
-        # The base class invalidates cached properties (such as the icon), then writes the state
+        # The base class invalidates cached properties, then writes the state
         super()._handle_coordinator_update()
 
     async def async_select_option(self, option: str) -> None:
@@ -96,7 +74,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
 
         # Get manual setting ID
         if not device.manual_setting:
-            raise HomeAssistantError(f"Manual setting not available for device {device.id}")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="manual_setting_not_supported")
 
         async with self._async_voltalis_action():
             await self._voltalis_module.set_device_preset_handler.handle(
