@@ -223,7 +223,7 @@ The integration creates different entities depending on the device type and capa
     - `Off`: Turn off the device
     - `Heat`: Manual heating mode
     - `Auto`: Automatic programming mode (follows user or default schedule)
-  - **Preset Modes**: Comfort, Eco, Frost Protection, Temperature (depending on device capabilities)
+  - **Preset Modes**: Comfort, Eco, Away/Frost Protection, None (off, or a target temperature), depending on device capabilities
   - **Temperature Control**: Set target temperature (7-30°C, 0.5°C steps)
     - ⚠️ **Important**: Before using temperature control, ensure your heater's physical thermostat is set higher than your desired target temperature. See the [Temperature Control Configuration](#important-temperature-control-configuration) section above.
   - **Features**:
@@ -245,7 +245,7 @@ The integration creates different entities depending on the device type and capa
     - `Off`: The water heater is turned off (no heating allowed)
     - `On`: The water heater is allowed to operate (not a forced heating mode). If the device is behind a peak/off-peak (HP/HC) relay, it will only heat when the relay allows it. This mode does not override the relay or force heating.
     - `Auto`: Voltalis manages the water heater's on/off state according to its own schedule. However, if the device is behind a HP/HC relay, the relay always has priority: Voltalis can only allow or prevent heating when the relay is closed (off-peak). Voltalis cannot force the water heater to heat during peak hours if the relay is open.
-    - `Away`: The water heater is in away mode (reduced or no heating, for periods of absence).
+    - `Away`: The water heater is turned off for an absence. Leaving the away mode restores the previous operation mode.
   - **Features**:
     - Turn on/off
     - Change operation mode (including away)
@@ -262,7 +262,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the device's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Always provided
 </details>
 
@@ -273,7 +273,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the device's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -284,7 +284,7 @@ The integration creates different entities depending on the device type and capa
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the device's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the device's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -351,7 +351,7 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the site's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Always provided
 </details>
 
@@ -362,7 +362,7 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the site's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -373,7 +373,7 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **Description**: Shows the site's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Description**: Shows the site's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by 1 h 05 to 2 h 05, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
   - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
@@ -493,6 +493,7 @@ The integration also provides sensors related to your energy contract:
   - **Description**: Allows you to select global programs that apply to all devices (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application)
   - **Icon**: `mdi:playlist-edit`
   - **Update Frequency**: Updates when program changes
+  - **Same names**: if several programs have the same name, the ones created last are followed by their number, for example `Night (#42)`
   - **Note**: Only one global program can be active at a time. Selecting a program may override individual device settings.
 </details>
 
@@ -554,7 +555,7 @@ To set it up, go to **Settings** → **Dashboards** → **Energy**:
 2. For the cost of each source, choose the option that uses an entity tracking the total costs, and pick the matching `Voltalis energy cost` statistic.
 3. In **Individual devices**, add the `<device> energy` statistics.
 
-Voltalis publishes each hour once it has ended, so the last hour shown is always the previous one. Hours missed while Home Assistant was stopped are added at the next update. The "Energy today (1 h delay)" sensors show the same data for the current day, with the same delay.
+Voltalis publishes each hour once it has ended, and the integration reads it at the fifth minute of the next hour: the last hour shown ended 1 h 05 to 2 h 05 ago. Hours missed while Home Assistant was stopped are added at the next update. The "Energy today (1 h delay)" sensors show the same data for the current day, with the same delay.
 
 ## Troubleshooting
 
@@ -563,7 +564,7 @@ Voltalis publishes each hour once it has ended, so the last hour shown is always
 If you encounter authentication errors:
 
 1. Verify your credentials are correct by logging into the [Voltalis website](https://www.voltalis.com)
-2. Try reconfiguring the integration with updated credentials
+2. Home Assistant asks you to sign in again when Voltalis refuses your credentials. You can also [reconfigure](#reconfiguration) the integration at any time
 3. If the problem persists, remove the integration and add it again
 
 ### Devices Not Showing Up
@@ -652,8 +653,8 @@ Service: `voltalis.set_manual_mode`
 Set the device to manual mode with a specific preset or temperature for a defined duration or indefinitely.
 
 **Parameters:**
-- `preset_mode` (optional): The preset mode to apply (comfort, eco, frost_protection, none)
-- `temperature` (optional): Target temperature in Celsius. If set, the device will use temperature mode
+- `preset_mode` (optional): The preset mode to apply (`comfort`, `eco`, `away` for frost protection, or `none` to turn the device off), depending on device capabilities
+- `temperature` (optional): Target temperature in Celsius, within the limits of the [options](#temperature-settings). If set, the device will use temperature mode
 - `duration_hours` (optional): How long to stay in manual mode (in hours, fractions allowed, e.g. `1.5` for 1 h 30). If not specified, stays in manual mode until further notice
 
 **Examples:**
@@ -705,13 +706,13 @@ Service: `voltalis.set_quick_boost`
 Quickly boost heating for a short period. Useful for rapid heating before arriving home.
 
 **Parameters:**
-- `temperature` (optional): Target temperature for boost mode. If not specified, uses comfort mode with increased temperature
+- `temperature` (optional): Target temperature for boost mode. Within the limits of the [options](#temperature-settings). If not specified, uses comfort mode, or raises the target by 2°C (to 2°C above the default comfort temperature at least) if the device is in temperature mode
 - `duration_hours` (optional): How long to boost heating (in hours, fractions allowed, e.g. `0.5` for 30 min). Default is 2 hours
 
 **Examples:**
 
 ```yaml
-# Quick 2-hour boost at comfort temperature
+# Quick 2-hour boost
 service: voltalis.set_quick_boost
 target:
   entity_id: climate.living_room_heater

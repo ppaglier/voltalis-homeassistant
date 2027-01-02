@@ -110,9 +110,10 @@ Every device action ends up as an update of the device's Voltalis *manual settin
   - login on the site of the config entry; with no `site_id` (entries created before multi-site support), reads the default site from `/api/account/me`;
   - `get_sites()` lists the account sites for the config flow;
   - adds the Bearer token to every request and fills in the `{site_id}` route placeholder;
-  - on a 401, logs in again and retries **once**.
+  - on a 401, logs in again and retries **once**. Requests refused at the same time share one login, and its refusal;
+  - gives up after `REQUEST_TIMEOUT` (60 seconds). An answer that is not valid JSON, or a login without token, is an `HttpClientException` like the network errors.
 - `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
-  - checks every payload against a DTO in `dtos/voltalis_api/`;
+  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid;
   - converts the DTOs into domain models;
   - turns HTTP and validation errors into `Voltalis*Exception`.
 - Endpoints are listed in [voltalis-api.md](voltalis-api.md).
@@ -133,7 +134,9 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 6. remove devices that have no entities left;
 7. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
 
-Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinators, log out. A failed logout does not prevent the unload, and a logged out client never logs in again by itself. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
+If a step fails, the module stops what it started and logs out: Home Assistant does not unload an entry whose setup failed.
+
+Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinators, wait for a running stop of the load shedding (its date must be stored), log out. A failed logout does not prevent the unload, and a logged out client never logs in again by itself. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
 
 Each entry has its own logger, `custom_components.voltalis.{entry_id}`, at the level of its `log_level` option (set in
 `VoltalisHomeAssistantModule`). It is injected in the HTTP client, the provider, the handlers and the coordinators: do
@@ -151,9 +154,9 @@ They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and r
 | live power | at HH:00, :10, :20, :30, :40, :50 |
 | daily energy | at HH:05, once the previous hour is complete |
 
-The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot. The energy contract and the daily energy are requested again every 5 minutes until they succeed, whatever requested the failed refresh, because their next update is far away.
+The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot. The energy contract and the daily energy are requested again every 5 minutes until they succeed, whatever requested the failed refresh, because their next update is far away. None of them is requested when polling is disabled in the system options of the entry.
 
-`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials, also when the outage started with another error. A login refused once the unload has started is ignored: its credentials are no longer in use, and the flow would reload the entry. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
+`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials, also when the outage started with another error. A login refused once the unload has started is ignored: its credentials are no longer in use, and the flow would reload the entry. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each kind of error is logged only once per outage. A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
 
 ### Entities
 
@@ -165,7 +168,7 @@ The last two follow the clock (`async_track_time_change`) rather than an interva
 
 An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
 
-Entities read from their coordinator and write through a handler, then ask the coordinator to refresh. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`). `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+Entities read from their coordinator and write through a handler. Every action runs inside `VoltalisBaseEntity._async_voltalis_action`: it turns the library exceptions into a translated `HomeAssistantError`, then asks the coordinator to refresh, also after a failure. The energy contract entities follow the current contract of the site, whose id changes when it is replaced. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`): do not use `update_before_add`, which would request the same data again for each entity. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
 
 ### Load shedding stop
 
