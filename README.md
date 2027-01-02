@@ -27,6 +27,9 @@
 <!-- Integration latest downloads -->
 [integration-latest-downloads-badge]: https://img.shields.io/github/downloads/ppaglier/voltalis-homeassistant/latest/total?&color=blue&logo=homeassistantcommunitystore
 [integration-latest-downloads-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
+<!-- Marketplace button -->
+[marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
 <!-- HACS button -->
 [hacs-badge]: https://my.home-assistant.io/badges/hacs_repository.svg
 [hacs-link]: https://my.home-assistant.io/redirect/hacs_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
@@ -79,7 +82,23 @@ Before installing this integration, you need:
 - At least one Voltalis device installed and configured in your home
 - Home Assistant 2026.12.3 or newer
 
-### Installation via HACS (Recommended)
+### Installation via Home Assistant Marketplace (Recommended)
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.][marketplace-badge]][marketplace-link]
+
+<details>
+  <summary>Click to show installation instructions</summary>
+
+  1. In Home Assistant, go to **Settings** > **Marketplace**
+  2. If the integration is not yet listed in the default catalog, connect your GitHub account to the Marketplace (Home Assistant requires it to add a custom repository)
+  3. Click on the **⋮** menu in the top-right corner and select **Custom repositories**
+  4. Add this repository URL: `https://github.com/ppaglier/voltalis-homeassistant`
+  5. Set category to **Integration**
+  6. Search for "Voltalis" in the Marketplace and click **Install**
+  7. Restart Home Assistant
+</details>
+
+### Installation via HACS (Legacy)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.][hacs-badge]][hacs-link]
 
@@ -602,9 +621,8 @@ All entities and devices associated with the integration will be removed from Ho
 
 If you also want to remove the integration files:
 
-1. Navigate to your Home Assistant `custom_components` directory
-2. Delete the `voltalis` folder
-3. Restart Home Assistant
+1. Remove the repository from **Settings** > **Marketplace** (or **HACS**), or manually delete the `voltalis` folder inside your Home Assistant `custom_components` directory
+2. Restart Home Assistant
 
 ## Data Privacy
 

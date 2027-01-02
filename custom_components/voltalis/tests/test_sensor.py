@@ -1,8 +1,12 @@
 """E2E tests for the Voltalis sensor platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CURRENCY_EURO,
@@ -13,13 +17,18 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.voltalis.apps.home_assistant.coordinators.live_power import VoltalisLivePowerCoordinator
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealthStatusEnum
 from custom_components.voltalis.lib.domain.devices_management.health.device_health_builder import DeviceHealthBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
     EnergyContractCurrentTariffEnum,
 )
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 
@@ -176,6 +185,177 @@ async def test_system_live_power_sensor(fixture: HomeAssistantFixture) -> None:
     # Verify it's a valid number
     power_value = float(sensor_entity.state)
     assert power_value >= 0, f"Live power should be non-negative, got {power_value}"
+
+
+async def _async_run_live_power_slot(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, *, minute: int
+) -> int:
+    """Go through the 80 seconds around a slot of the next hour, and return the number of live power requests."""
+
+    def get_request_count() -> int:
+        paths = fixture.voltalis_server.get_requested_paths()
+        return sum(path.endswith("/consumption/realtime") for path in paths)
+
+    # 10 seconds before the slot
+    now = dt_util.utcnow()
+    target = now.replace(minute=minute - 1, second=50, microsecond=0)
+    freezer.move_to(target if target > now else target + timedelta(hours=1))
+    async_fire_time_changed(fixture.hass)
+    await fixture.hass.async_block_till_done(True)
+    initial_count = get_request_count()
+
+    for _ in range(80):
+        freezer.tick(timedelta(seconds=1))
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+
+    return get_request_count() - initial_count
+
+
+@pytest.mark.e2e
+async def test_live_power_is_requested_once_every_ten_minutes(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """Regression: the live power was requested several times during the first minute of each 10-minute slot."""
+
+    assert await _async_run_live_power_slot(fixture, freezer, minute=10) == 1
+
+
+@pytest.mark.e2e
+async def test_live_power_is_retried_once_when_the_api_becomes_unreachable(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """A short failure does not last until the next slot, and a long outage is not retried at every slot."""
+
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
+    assert await _async_run_live_power_slot(fixture, freezer, minute=10) == 2
+    assert fixture.get_entity_state("sensor.voltalis_live_power").state == STATE_UNAVAILABLE
+    assert await _async_run_live_power_slot(fixture, freezer, minute=20) == 1
+
+    fixture.voltalis_server.given_live_power(LivePower(power=100))
+    assert await _async_run_live_power_slot(fixture, freezer, minute=30) == 1
+    assert fixture.get_entity_state("sensor.voltalis_live_power").state != STATE_UNAVAILABLE
+
+
+async def _async_fail_live_power_slot(fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory) -> None:
+    """Reach a slot of the next hour while the API is unreachable, then bring the API back."""
+
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
+    freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=10, second=1, microsecond=0))
+    async_fire_time_changed(fixture.hass)
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state("sensor.voltalis_live_power").state == STATE_UNAVAILABLE
+    fixture.voltalis_server.given_live_power(LivePower(power=100))
+
+
+async def _async_reach_live_power_retry(fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory) -> None:
+    freezer.tick(VoltalisLivePowerCoordinator.RETRY_DELAY + timedelta(seconds=1))
+    async_fire_time_changed(fixture.hass)
+    await fixture.hass.async_block_till_done(True)
+
+
+@pytest.mark.e2e
+async def test_live_power_retry_recovers(fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory) -> None:
+    """The retry brings the sensor back."""
+
+    await _async_fail_live_power_slot(fixture, freezer)
+    await _async_reach_live_power_retry(fixture, freezer)
+    assert float(fixture.get_entity_state("sensor.voltalis_live_power").state) == 100
+
+    # The past failure is forgotten
+    assert await _async_run_live_power_slot(fixture, freezer, minute=20) == 1
+
+
+@pytest.mark.e2e
+async def test_live_power_retry_is_cancelled_when_the_entry_is_unloaded(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A planned retry does not outlive the entry."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().live_power_coordinator
+    await _async_fail_live_power_slot(fixture, freezer)
+
+    assert await fixture.hass.config_entries.async_unload(fixture.get_config_entry().entry_id)
+
+    # An unloaded coordinator sends no request anyway: check that the retry itself does not run
+    request_refresh = AsyncMock()
+    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
+    await _async_reach_live_power_retry(fixture, freezer)
+    request_refresh.assert_not_called()
+
+
+@pytest.mark.e2e
+async def test_live_power_retry_is_not_planned_when_the_entry_is_unloaded_during_the_request(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request that fails after the unload does not plan a retry."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().live_power_coordinator
+    request_started = asyncio.Event()
+    api_answered = asyncio.Event()
+
+    async def slow_failure() -> dict[int, LivePower]:
+        request_started.set()
+        await api_answered.wait()
+        raise VoltalisConnectionException("down")
+
+    monkeypatch.setattr(coordinator, "_get_data", slow_failure)
+    freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=10, second=1, microsecond=0))
+    async_fire_time_changed(fixture.hass)
+    await request_started.wait()
+
+    assert await fixture.hass.config_entries.async_unload(fixture.get_config_entry().entry_id)
+    api_answered.set()
+    await fixture.hass.async_block_till_done(True)
+    assert not coordinator.last_update_success
+
+    # An unloaded coordinator sends no request anyway: check that no retry runs
+    request_refresh = AsyncMock()
+    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
+    await _async_reach_live_power_retry(fixture, freezer)
+    request_refresh.assert_not_called()
+
+
+@pytest.mark.e2e
+async def test_live_power_retry_is_cancelled_when_the_api_is_already_back(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another refresh succeeded before the retry: one more request would be useless."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().live_power_coordinator
+    await _async_fail_live_power_slot(fixture, freezer)
+    await fixture.async_refresh_coordinator(coordinator)
+
+    request_refresh = AsyncMock()
+    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
+    await _async_reach_live_power_retry(fixture, freezer)
+    request_refresh.assert_not_called()
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "now,expected_hours",
+    [
+        (datetime(2027, 3, 27, 3, 5), [0, 1]),
+        (datetime(2027, 3, 28, 3, 5), [0]),  # 02:00 became 03:00: the hour of 01:00 ended 5 minutes ago
+        (datetime(2027, 3, 28, 4, 5), [0, 1]),
+    ],
+)
+async def test_device_energy_daily_waits_one_hour_when_the_clocks_change(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, now: datetime, expected_hours: list[int]
+) -> None:
+    """An hour is read once it ended more than one hour ago, whatever the local time says."""
+
+    await fixture.hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(now.replace(tzinfo=dt_util.get_default_time_zone()))
+    fixture.voltalis_server.given_devices_energy_records(
+        {1: [EnergyRecord(timestamp=now.replace(hour=hour, minute=0), total=1.0) for hour in [0, 1, 3]]}
+    )
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_energy_daily_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert [record.timestamp.hour for record in coordinator.data[1].daily_energy_records] == expected_hours
 
 
 @pytest.mark.e2e
@@ -476,6 +656,46 @@ async def test_system_sensor_becomes_unavailable_when_the_api_fails(
     monkeypatch.undo()
     await fixture.async_refresh_coordinator(coordinator)
 
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+
+
+@pytest.mark.e2e
+async def test_live_power_is_retried_when_its_setup_refresh_fails(
+    fixture: HomeAssistantFixture,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: only the failures of the scheduled slots were retried, not those of the requests of the entities."""
+
+    entity_id = "sensor.voltalis_live_power"
+    # Far from the next slot
+    freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=11, second=0, microsecond=0))
+    get_data = VoltalisLivePowerCoordinator._get_data
+    request_count = 0
+    is_down = True
+
+    async def fail_after_the_first_refresh(coordinator: VoltalisLivePowerCoordinator) -> dict[int, LivePower]:
+        nonlocal request_count
+        request_count += 1
+        if is_down and request_count > 1:
+            raise VoltalisConnectionException("down")
+        return await get_data(coordinator)
+
+    async def wait(delay: timedelta) -> None:
+        freezer.tick(delay)
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+
+    monkeypatch.setattr(VoltalisLivePowerCoordinator, "_get_data", fail_after_the_first_refresh)
+    await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    # Home Assistant may group the requests of several entities in a last one, 10 seconds later
+    await wait(timedelta(seconds=11))
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    is_down = False
+    request_count = 0
+    await wait(VoltalisLivePowerCoordinator.RETRY_DELAY + timedelta(seconds=1))
+    assert request_count == 1
     assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
 
 

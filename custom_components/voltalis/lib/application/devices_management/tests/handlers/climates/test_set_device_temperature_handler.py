@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -95,6 +96,61 @@ async def test_set_device_temperature_rounds_fractional_duration_to_the_minute(
         .with_is_on(True)
         .with_mode(DeviceModeEnum.TEMPERATURE)
         .with_end_date(datetime(2024, 1, 2, 10, 0) + timedelta(minutes=expected_minutes))
+        .with_temperature_target(22.5)
+        .build()
+    )
+    fixture.then_manual_settings_should_be({expected.id: expected})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "now,duration_hours,expected_end_date",
+    [
+        (datetime(2027, 3, 28, 1, 30), 2, datetime(2027, 3, 28, 4, 30)),  # 02:00 becomes 03:00
+        (datetime(2027, 10, 31, 1, 30), 4, datetime(2027, 10, 31, 4, 30)),  # 03:00 becomes 02:00
+        # The end is in the second 02:00-03:00: one hour more, as it could be read as the first one
+        (datetime(2027, 10, 31, 1, 30), 1.5, datetime(2027, 10, 31, 3, 0)),
+        (datetime(2027, 10, 31, 1, 30), 2, datetime(2027, 10, 31, 3, 30)),
+        (datetime(2027, 10, 31, 2, 40), 0.5, datetime(2027, 10, 31, 3, 10)),
+        (datetime(2027, 10, 31, 2, 40), 1, datetime(2027, 10, 31, 3, 40)),
+        # Just before and just after this hour
+        (datetime(2027, 10, 31, 1, 30), 1, datetime(2027, 10, 31, 2, 30)),
+        (datetime(2027, 10, 31, 2, 40), 2, datetime(2027, 10, 31, 3, 40)),
+    ],
+)
+async def test_set_device_temperature_keeps_the_duration_when_the_clocks_change(
+    fixture: DeviceManagementFixture,
+    now: datetime,
+    duration_hours: float,
+    expected_end_date: datetime,
+) -> None:
+    """Test the duration is kept when the clocks change, and never shortened."""
+
+    # Given
+    fixture.given_time_zone(ZoneInfo("Europe/Paris"))
+    fixture.given_now(now)
+    device = DeviceBuilder().with_id(1).build()
+    manual_setting_builder = ManualSettingBuilder().with_id(1).with_id_appliance(device.id)
+    manual_setting = manual_setting_builder.build()
+    fixture.given_manual_settings([manual_setting])
+
+    # When
+    await fixture.set_device_temperature_handler.handle(
+        SetDeviceTemperatureCommand(
+            device=DeviceDto.from_device(device, manual_setting),
+            temperature=22.5,
+            mode=DeviceModeEnum.TEMPERATURE,
+            duration_hours=duration_hours,
+        )
+    )
+
+    # Then
+    expected = (
+        manual_setting_builder.with_enabled(True)
+        .with_until_further_notice(False)
+        .with_is_on(True)
+        .with_mode(DeviceModeEnum.TEMPERATURE)
+        .with_end_date(expected_end_date)
         .with_temperature_target(22.5)
         .build()
     )

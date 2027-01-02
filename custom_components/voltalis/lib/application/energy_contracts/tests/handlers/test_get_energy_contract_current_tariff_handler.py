@@ -66,6 +66,52 @@ async def test_get_energy_contract_current_tariff_peak(
     assert result == EnergyContractCurrentTariffEnum.PEAK
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "current_time,off_peak_range,expected_tariff",
+    [
+        (
+            datetime(2024, 1, 2, 1, 0, 0),
+            RangeModel[time](start=time(1, 0), end=time(6, 0)),
+            EnergyContractCurrentTariffEnum.OFF_PEAK,
+        ),
+        (
+            datetime(2024, 1, 2, 6, 0, 0),
+            RangeModel[time](start=time(1, 0), end=time(6, 0)),
+            EnergyContractCurrentTariffEnum.PEAK,
+        ),
+        (
+            datetime(2024, 1, 2, 22, 0, 0),
+            RangeModel[time](start=time(22, 0), end=time(6, 0)),
+            EnergyContractCurrentTariffEnum.OFF_PEAK,
+        ),
+        (
+            datetime(2024, 1, 2, 6, 0, 0),
+            RangeModel[time](start=time(22, 0), end=time(6, 0)),
+            EnergyContractCurrentTariffEnum.PEAK,
+        ),
+    ],
+)
+async def test_get_energy_contract_current_tariff_half_open_boundaries(
+    fixture: EnergyContractsFixture,
+    current_time: datetime,
+    off_peak_range: RangeModel[time],
+    expected_tariff: EnergyContractCurrentTariffEnum,
+) -> None:
+    """Test time range boundaries are half-open [start, end) to avoid overlap."""
+
+    fixture.given_now(current_time)
+
+    result = await fixture.get_energy_contract_current_tariff_handler.handle(
+        GetEnergyContractCurrentTariffQuery(
+            type=EnergyContractTypeEnum.PEAK_OFF_PEAK,
+            off_peak_hours=[off_peak_range],
+        )
+    )
+
+    assert result == expected_tariff
+
+
 @pytest.fixture
 def fixture() -> EnergyContractsFixture:
     return EnergyContractsFixture()

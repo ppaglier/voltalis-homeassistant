@@ -49,3 +49,7 @@ class EnergyContractBuilder(GenericBuilder[EnergyContract]):
     def with_end_date(self, end_date: date | None) -> Self:
         """Set the end date."""
         return self._set_value("end_date", end_date)
+
+    def with_off_peak_hours(self, off_peak_hours: list[RangeModel[time]]) -> Self:
+        """Set the off-peak hours."""
+        return self._set_value("off_peak_hours", off_peak_hours)

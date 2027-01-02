@@ -12,6 +12,8 @@ from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
+from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 PRESET_ICONS = {
     "comfort": "mdi:home-thermometer",
@@ -219,6 +221,96 @@ async def test_select_program_options_follow_the_programs(fixture: HomeAssistant
     await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
 
     assert "Evening Program" in fixture.get_entity_state(entity_id).attributes["options"]
+
+
+@pytest.mark.e2e
+async def test_select_program_warns_once_when_several_programs_are_enabled(
+    fixture: HomeAssistantFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning is not repeated at every refresh, only when the enabled programs change."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    morning = ProgramBuilder().with_id(1).with_name("Morning Program").with_type(ProgramTypeEnum.USER)
+    away = ProgramBuilder().with_id(2).with_name("Away").with_type(ProgramTypeEnum.QUICK).with_enabled(True)
+
+    def get_warning_count() -> int:
+        return sum("More than one program is enabled" in record.getMessage() for record in caplog.records)
+
+    fixture.voltalis_server.given_programs([morning.with_enabled(True).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 1
+
+    # A single enabled program is the normal state
+    fixture.voltalis_server.given_programs([morning.with_enabled(False).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 1
+
+    fixture.voltalis_server.given_programs([morning.with_enabled(True).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 2
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("option", ["Evening Program", "Morning Program", "internal_program-none"])
+async def test_select_program_disables_every_other_program(fixture: HomeAssistantFixture, option: str) -> None:
+    """Regression: with several enabled programs, only the displayed one was disabled."""
+
+    entity_id = "select.voltalis_program"
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(2).with_name("Noon Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(3).with_name("Evening Program").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(coordinator)
+
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: option})
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state == option
+    enabled_names = [program.name for program in coordinator.data.values() if program.enabled]
+    assert enabled_names == ([] if option == "internal_program-none" else [option])
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "unreachable_program_id,expected_state",
+    [
+        (1, "Morning Program"),  # Nothing changed
+        (2, "internal_program-none"),  # Only the first program was disabled
+    ],
+)
+async def test_select_program_shows_the_real_state_after_a_failure(
+    fixture: HomeAssistantFixture, unreachable_program_id: int, expected_state: str
+) -> None:
+    """A failed change is followed by a refresh, and can be tried again."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(2).with_name("Evening Program").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    fixture.voltalis_server.given_unreachable_programs({unreachable_program_id})
+    with pytest.raises(VoltalisConnectionException):
+        await fixture.async_call_service(
+            SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"}
+        )
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state(entity_id).state == expected_state
+
+    fixture.voltalis_server.given_unreachable_programs(set())
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"})
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).state == "Evening Program"
+    assert [program.id for program in coordinator.data.values() if program.enabled] == [2]
 
 
 # We can't use the module-level because of the hass fixture scope

@@ -23,6 +23,9 @@
 <!-- Integration latest downloads -->
 [integration-latest-downloads-badge]: https://img.shields.io/github/downloads/ppaglier/voltalis-homeassistant/latest/total?&color=blue&logo=homeassistantcommunitystore
 [integration-latest-downloads-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
+<!-- Marketplace button -->
+[marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
 <!-- HACS button -->
 [hacs-badge]: https://my.home-assistant.io/badges/hacs_repository.svg
 [hacs-link]: https://my.home-assistant.io/redirect/hacs_repository/?owner=ppaglier&repository=voltalis-homeassistant&category=integration
@@ -75,7 +78,23 @@ Avant d'installer cette intégration, vous avez besoin de :
 - Au moins un appareil Voltalis installé et configuré dans votre maison
 - Home Assistant 2026.12.3 ou plus récent
 
-### Installation via HACS (Recommandé)
+### Installation via le Marketplace Home Assistant (Recommandé)
+
+[![Ouvrir votre instance Home Assistant et ouvrir un dépôt dans le Marketplace Home Assistant.][marketplace-badge]][marketplace-link]
+
+<details>
+  <summary>Cliquez pour afficher les instructions d'installation</summary>
+
+  1. Dans Home Assistant, allez dans **Paramètres** > **Marketplace**
+  2. Si l'intégration n'est pas encore dans le catalogue par défaut, connectez votre compte GitHub au Marketplace (Home Assistant l'exige pour ajouter un dépôt personnalisé)
+  3. Cliquez sur le menu **⋮** en haut à droite et sélectionnez **Dépôts personnalisés**
+  4. Ajoutez cette URL de dépôt : `https://github.com/ppaglier/voltalis-homeassistant`
+  5. Définissez la catégorie sur **Intégration**
+  6. Recherchez « Voltalis » dans le Marketplace et cliquez sur **Installer**
+  7. Redémarrez Home Assistant
+</details>
+
+### Installation via HACS (Ancien système)
 
 [![Ouvrir votre instance Home Assistant et ouvrir un dépôt dans le Home Assistant Community Store.][hacs-badge]][hacs-link]
 
@@ -592,9 +611,8 @@ Toutes les entités et tous les appareils associés à l'intégration seront sup
 
 Si vous souhaitez également supprimer les fichiers d'intégration :
 
-1. Accédez à votre répertoire Home Assistant `custom_components`
-2. Supprimez le dossier `voltalis`
-3. Redémarrez Home Assistant
+1. Supprimez le dépôt depuis **Paramètres** > **Marketplace** (ou **HACS**), ou supprimez manuellement le dossier `voltalis` dans votre répertoire `custom_components`
+2. Redémarrez Home Assistant
 
 ## Confidentialité des données
 

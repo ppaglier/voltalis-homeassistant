@@ -16,14 +16,18 @@ class SetProgramHandler:
         self,
         *,
         new_program: Program | None,
-        old_program: Program | None = None,
+        enabled_programs: list[Program],
     ) -> None:
-        """Handle the request to set the program."""
+        """Handle the request to set the program: it becomes the only enabled one (None: no program is enabled)."""
 
-        if old_program is not None:
-            old_program.enabled = False
-            await self.__voltalis_provider.toggle_program(old_program)
+        for program in enabled_programs:
+            if new_program is None or program.id != new_program.id:
+                await self.__toggle_program(program, enabled=False)
 
-        if new_program is not None:
-            new_program.enabled = True
-            await self.__voltalis_provider.toggle_program(new_program)
+        if new_program is not None and not new_program.enabled:
+            await self.__toggle_program(new_program, enabled=True)
+
+    async def __toggle_program(self, program: Program, *, enabled: bool) -> None:
+        await self.__voltalis_provider.toggle_program(program.model_copy(update={"enabled": enabled}))
+        # Only once Voltalis accepted the change: a failed one can then be tried again
+        program.enabled = enabled

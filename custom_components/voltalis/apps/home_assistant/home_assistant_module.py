@@ -8,6 +8,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, Co
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
+from homeassistant.util import dt as dt_util
 from pydantic import SecretStr
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
@@ -111,7 +112,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         super().__init__(
             # Providers
-            date_provider=DateProviderReal(),
+            # Home Assistant's time zone: the system one can differ (UTC in a container without TZ)
+            date_provider=DateProviderReal(get_time_zone=dt_util.get_default_time_zone),
             logger=logger,
             voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client, logger=logger),
             config=VoltalisModuleConfig(

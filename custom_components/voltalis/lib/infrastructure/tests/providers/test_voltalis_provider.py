@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import AsyncGenerator, TypeAlias
 
 import pytest
@@ -28,6 +28,7 @@ from custom_components.voltalis.lib.domain.devices_management.health.device_heal
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_builder import EnergyContractBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
+from custom_components.voltalis.lib.domain.helpers.is_in_time_range import is_in_time_range
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
@@ -39,6 +40,7 @@ from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientException,
     HttpClientResponse,
 )
+from custom_components.voltalis.lib.domain.shared.range_model import RangeModel
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_stub import (
     VoltalisProviderStub,
 )
@@ -365,6 +367,27 @@ async def test_get_energy_contracts(fixture: "VoltalisProviderFixture") -> None:
     # Assert
     expected_result = {energy_contract.id: energy_contract for energy_contract in energy_contracts}
     fixture.compare_data(result, expected_result)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("end", [time(23, 59), time(23, 59, 59)])
+async def test_get_energy_contracts_range_until_the_end_of_the_day(
+    fixture: "VoltalisProviderFixture", end: time
+) -> None:
+    """A range that ends at 23:59 includes the last minute of the day."""
+
+    _require_api_provider(fixture)
+    off_peak_hours = [RangeModel[time](start=time(22, 0), end=end), RangeModel[time](start=time(0, 0), end=time(6, 0))]
+    fixture.given_energy_contracts([EnergyContractBuilder().with_id(1).with_off_peak_hours(off_peak_hours).build()])
+
+    # Act
+    result = (await fixture.provider.get_energy_contracts())[1].off_peak_hours
+
+    # Assert
+    assert is_in_time_range(result[0], time(23, 59))
+    assert is_in_time_range(result[0], time(23, 59, 59))
+    assert not is_in_time_range(result[0], time(0, 0))
+    assert result[1] == off_peak_hours[1]
 
 
 @pytest.mark.integration

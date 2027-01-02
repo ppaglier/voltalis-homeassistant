@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from pytest import MonkeyPatch
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
@@ -79,6 +80,10 @@ class HomeAssistantFixture(BaseFixture[None]):
         """
         await self.hass.services.async_call(domain, service, {ATTR_ENTITY_ID: entity_id, **service_data}, blocking=True)
         await self.hass.async_block_till_done(True)
+
+    def get_local_now(self) -> datetime:
+        """Helper method to get the naive local time expected by Voltalis, in the time zone of Home Assistant."""
+        return dt_util.now().replace(tzinfo=None)
 
     def get_home_assistant_voltalis_module(self) -> "VoltalisHomeAssistantModule":
         """Helper method to get the Voltalis Home Assistant module instance."""
