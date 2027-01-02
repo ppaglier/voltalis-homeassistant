@@ -164,7 +164,9 @@ async def test_setup_fails_when_the_site_is_no_longer_on_the_account(fixture: Ho
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert entry.reason is not None and "Site 2 is no longer available" in entry.reason
     issue_id = f"site_not_found_{entry.entry_id}"
-    assert issue_registry.async_get(fixture.hass).async_get_issue(DOMAIN, issue_id) is not None
+    issue = issue_registry.async_get(fixture.hass).async_get_issue(DOMAIN, issue_id)
+    # Linked to the entry: Home Assistant hides it while the entry is disabled
+    assert issue is not None and issue.config_entry_id == entry.entry_id
 
 
 @pytest.mark.e2e
@@ -214,6 +216,8 @@ async def test_setup_fails_when_the_account_has_no_site(fixture: HomeAssistantFi
 
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert entry.error_reason_translation_key == "no_sites"
+    issues = issue_registry.async_get(fixture.hass)
+    assert issues.async_get_issue(DOMAIN, f"site_not_found_{entry.entry_id}") is not None
 
 
 @pytest.mark.e2e

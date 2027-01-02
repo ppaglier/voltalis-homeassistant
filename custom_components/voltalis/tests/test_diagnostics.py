@@ -2,14 +2,17 @@
 
 import json
 from collections.abc import AsyncGenerator
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.voltalis.apps.home_assistant.coordinators.device import VoltalisDeviceCoordinator
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.diagnostics import async_get_config_entry_diagnostics
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
+from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 
 
 @pytest.mark.e2e
@@ -62,7 +65,7 @@ async def test_diagnostics_tell_why_an_update_failed(
 
 @pytest.mark.e2e
 async def test_diagnostics_of_an_unloaded_entry(fixture: HomeAssistantFixture) -> None:
-    """They are also useful when the setup failed."""
+    """The data of the last run are gone."""
 
     entry = fixture.get_config_entry()
     assert await fixture.hass.config_entries.async_unload(entry.entry_id)
@@ -70,6 +73,25 @@ async def test_diagnostics_of_an_unloaded_entry(fixture: HomeAssistantFixture) -
     diagnostics = await async_get_config_entry_diagnostics(fixture.hass, entry)
 
     assert diagnostics["entry"]["state"] == "not_loaded"
+    assert "coordinators" not in diagnostics
+
+
+@pytest.mark.e2e
+async def test_diagnostics_of_a_failed_setup(fixture: HomeAssistantFixture) -> None:
+    """They show the failed update, then nothing once the login fails too."""
+
+    entry = fixture.get_config_entry()
+    with patch.object(VoltalisDeviceCoordinator, "_get_data", side_effect=VoltalisConnectionException("down")):
+        await fixture.hass.config_entries.async_reload(entry.entry_id)
+    diagnostics = await async_get_config_entry_diagnostics(fixture.hass, entry)
+    assert diagnostics["entry"]["state"] == "setup_retry"
+    assert diagnostics["coordinators"]["Voltalis Device"]["last_error"] == "VoltalisConnectionException: down"
+    json.dumps(diagnostics)
+
+    with patch.object(VoltalisClientAiohttp, "login", side_effect=HttpClientException("down")):
+        await fixture.hass.config_entries.async_reload(entry.entry_id)
+    diagnostics = await async_get_config_entry_diagnostics(fixture.hass, entry)
+    assert diagnostics["entry"]["state"] == "setup_retry"
     assert "coordinators" not in diagnostics
 
 

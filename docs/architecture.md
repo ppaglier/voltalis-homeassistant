@@ -134,7 +134,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 4. migrate legacy unique IDs;
 5. set up the platforms;
 6. remove devices that have no entities left;
-7. reload the entry later if the site gets its first contract, or one of another type, as its sensors differ;
+7. reload the entry later if the contract sensors have to be created: first contract, other type, or device deleted by the user;
 8. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
 
 If a step fails, the module stops what it started and logs out: Home Assistant does not unload an entry whose setup failed.

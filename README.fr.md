@@ -594,7 +594,7 @@ Un appareil retiré de votre compte Voltalis reste dans Home Assistant, indispon
 
 ### Le site est introuvable
 
-Une réparation dans **Paramètres** vous prévient quand votre compte Voltalis ne gère plus le site d'une entrée, par exemple après un déménagement. [Reconfigurez](#reconfiguration) l'entrée avec le compte qui gère ce site, ou supprimez-la.
+À son démarrage, l'intégration crée une réparation dans **Paramètres** si votre compte Voltalis ne gère plus le site d'une entrée, par exemple après un déménagement. [Reconfigurez](#reconfiguration) l'entrée avec le compte qui gère ce site, ou supprimez-la.
 
 ### Problèmes de connexion
 

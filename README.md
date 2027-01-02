@@ -603,7 +603,7 @@ A device removed from your Voltalis account stays in Home Assistant, as unavaila
 
 ### The Site Was Not Found
 
-A repair in **Settings** tells you when your Voltalis account no longer manages the site of an entry, for example after a move. [Reconfigure](#reconfiguration) the entry with the account that manages this site, or remove the entry.
+When it starts, the integration creates a repair in **Settings** if your Voltalis account no longer manages the site of an entry, for example after a move. [Reconfigure](#reconfiguration) the entry with the account that manages this site, or remove the entry.
 
 ### Connection Issues
 

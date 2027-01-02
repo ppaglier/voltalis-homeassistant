@@ -149,6 +149,10 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         self.hass.data.setdefault(DOMAIN, {})
 
+        # Home Assistant keeps the data of a failed setup: the diagnostics would show them after another failure
+        if hasattr(entry, "runtime_data"):
+            del entry.runtime_data
+
         try:
             await self.__async_load_entry()
         except BaseException:
@@ -251,6 +255,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             severity=issue_registry.IssueSeverity.ERROR,
             translation_key=self.SITE_NOT_FOUND_ISSUE,
             translation_placeholders={"title": self.entry.title},
+            # Hides the issue while the entry is disabled
+            config_entry_id=self.entry.entry_id,
         )
 
     @classmethod
@@ -260,19 +266,30 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         issue_registry.async_delete_issue(hass, DOMAIN, f"{cls.SITE_NOT_FOUND_ISSUE}_{entry.entry_id}")
 
     def __reload_on_new_contract_type(self) -> None:
-        """Reload the entry when the site gets its first contract, or one of another type: its sensors differ."""
+        """
+        Reload the entry when the contract sensors have to be created: the site gets its first contract, one of another
+        type, or a new one after the user deleted the device of the previous one.
+        """
 
         coordinator = self.energy_contract_coordinator
 
         def get_type() -> EnergyContractTypeEnum | None:
             return next((contract.type for contract in coordinator.data.values()), None)
 
+        def is_device_deleted() -> bool:
+            identifier = (DOMAIN, f"{self.entry.runtime_data.site_id}_energy_contract")
+            registry = device_registry.async_get(self.hass)
+            return registry.async_get_device_by_identifier(identifier, self.entry.entry_id) is None
+
         initial_type = get_type()
 
         @callback
         def reload_if_needed() -> None:
             # Without any contract, the sensors stay unavailable: the contract can come back
-            if get_type() not in (None, initial_type) and self.entry.state is ConfigEntryState.LOADED:
+            current_type = get_type()
+            if current_type is None or self.entry.state is not ConfigEntryState.LOADED:
+                return
+            if current_type != initial_type or is_device_deleted():
                 self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
         self.entry.async_on_unload(coordinator.async_add_listener(reload_if_needed))

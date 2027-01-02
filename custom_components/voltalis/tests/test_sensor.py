@@ -543,28 +543,6 @@ async def test_energy_contract_sensor_handles_missing_contract_data(fixture: Hom
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize(
-    "entity_id",
-    [
-        "sensor.heater_1_daily_energy",
-        "sensor.heater_2_daily_energy",
-        "sensor.water_heater_1_daily_energy",
-        "sensor.water_heater_2_daily_energy",
-        "sensor.heater_1_health_status",
-        "sensor.heater_2_health_status",
-        "sensor.water_heater_1_health_status",
-        "sensor.water_heater_2_health_status",
-    ],
-)
-async def test_sensor_entity_has_icon(fixture: HomeAssistantFixture, entity_id: str) -> None:
-    """Test that sensor entities have icons."""
-
-    sensor_entity = fixture.get_entity_state(entity_id)
-    # Check that icon attribute exists (can be mdi:* format or None)
-    assert "icon" in sensor_entity.attributes or sensor_entity.attributes.get("icon") is None
-
-
-@pytest.mark.e2e
 async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """The programming sensor is a diagnostic entity, disabled by default."""
 

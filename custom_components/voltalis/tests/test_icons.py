@@ -10,6 +10,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.const import CONF_LOG_LEVEL, LogLevelEnum
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_builder import EnergyContractBuilder
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 ICONS = json.loads((Path(__file__).parents[1] / "icons.json").read_text())["entity"]
 # These entities use the icon of their platform or of their device class
@@ -17,10 +20,17 @@ WITHOUT_ICON = {"climate", "device_switch"}
 
 
 @pytest.mark.e2e
-async def test_every_entity_has_an_icon(fixture: HomeAssistantFixture) -> None:
+@pytest.mark.parametrize("contract_type", EnergyContractTypeEnum)
+async def test_every_entity_has_an_icon(fixture: HomeAssistantFixture, contract_type: EnergyContractTypeEnum) -> None:
     """The icons are not in the states: Home Assistant finds them with the translation key and the state."""
 
     hass = fixture.hass
+    fixture.voltalis_server.given_energy_contracts(
+        [EnergyContractBuilder().with_id(2).with_type(contract_type).build()]
+    )
+    # The button that captures the load shedding is only created with the debug level
+    hass.config_entries.async_update_entry(fixture.get_config_entry(), options={CONF_LOG_LEVEL: LogLevelEnum.DEBUG})
+    assert await hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
     entries = entity_registry.async_entries_for_config_entry(
         entity_registry.async_get(hass), fixture.get_config_entry().entry_id
     )

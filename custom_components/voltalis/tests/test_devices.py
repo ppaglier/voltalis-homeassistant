@@ -96,7 +96,10 @@ async def test_a_missing_device_comes_back(fixture: HomeAssistantFixture, caplog
 
 
 @pytest.mark.e2e
-async def test_only_a_device_removed_from_voltalis_can_be_deleted(fixture: HomeAssistantFixture) -> None:
+@pytest.mark.parametrize("missing_refreshes", [0, 2])
+async def test_only_a_device_removed_from_voltalis_can_be_deleted(
+    fixture: HomeAssistantFixture, missing_refreshes: int
+) -> None:
     """Once deleted, it is added again if it comes back."""
 
     hass = fixture.hass
@@ -114,23 +117,58 @@ async def test_only_a_device_removed_from_voltalis_can_be_deleted(fixture: HomeA
     device_registry.async_get(hass).async_remove_device(heater.id)
     await hass.async_block_till_done()
     assert hass.states.get("climate.heater_1") is None
+    assert hass.states.get("sensor.heater_1_health_status") is None
 
-    # Two refreshes: the deletion is noticed while the device is missing
-    await _given_devices(fixture, devices[1:])
+    for _ in range(missing_refreshes):
+        await _given_devices(fixture, devices[1:])
     await _given_devices(fixture, devices)
-    assert fixture.get_entity_state("climate.heater_1").state != STATE_UNAVAILABLE
+    # Every platform adds its entities again
+    for entity_id in (
+        "climate.heater_1",
+        "select.heater_1_preset",
+        "switch.heater_1_device_switch",
+        "sensor.heater_1_daily_energy",
+        "sensor.heater_1_health_status",
+    ):
+        assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE, entity_id
 
 
 @pytest.mark.e2e
 async def test_the_contract_device_can_be_deleted_without_contract(fixture: HomeAssistantFixture) -> None:
-    """The contract was closed."""
+    """The contract was closed. A new contract of the same type gets its sensors."""
 
+    module = fixture.get_home_assistant_voltalis_module()
+    contracts = list(fixture.voltalis_server.get_storage()["energy_contracts"].values())
     fixture.voltalis_server.given_energy_contracts([])
-    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().energy_contract_coordinator)
+    await fixture.async_refresh_coordinator(module.energy_contract_coordinator)
+    assert fixture.get_home_assistant_voltalis_module() is module
 
     device_entry = _get_device_entry(fixture, "energy_contract")
     assert device_entry is not None
     assert await async_remove_config_entry_device(fixture.hass, fixture.get_config_entry(), device_entry)
+    device_registry.async_get(fixture.hass).async_remove_device(device_entry.id)
+    await fixture.hass.async_block_till_done()
+
+    fixture.voltalis_server.given_energy_contracts(contracts)
+    await fixture.async_refresh_coordinator(module.energy_contract_coordinator)
+
+    assert _get_device_entry(fixture, "energy_contract") is not None
+
+
+@pytest.mark.e2e
+async def test_the_first_contract_gets_its_sensors(fixture: HomeAssistantFixture) -> None:
+    """The site had no contract when Home Assistant started."""
+
+    contracts = list(fixture.voltalis_server.get_storage()["energy_contracts"].values())
+    fixture.voltalis_server.given_energy_contracts([])
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    module = fixture.get_home_assistant_voltalis_module()
+
+    fixture.voltalis_server.given_energy_contracts(contracts)
+    await fixture.async_refresh_coordinator(module.energy_contract_coordinator)
+
+    assert fixture.get_home_assistant_voltalis_module() is not module
+    assert fixture.get_entity_state("sensor.contract_1_3_kva_peak_off_peak_current_tariff").state != STATE_UNAVAILABLE
 
 
 @pytest.mark.e2e
