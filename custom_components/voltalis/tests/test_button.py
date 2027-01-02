@@ -1,6 +1,7 @@
 """E2E tests for the Voltalis button platform."""
 
 import asyncio
+import gc
 from collections.abc import AsyncGenerator
 from datetime import timedelta
 
@@ -16,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
     VoltalisProviderVoltalisApi,
 )
@@ -178,6 +180,33 @@ async def test_an_interrupted_press_still_counts(
 
     assert _get_remaining_time(fixture) > timedelta(hours=11)
     assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
+
+
+@pytest.mark.e2e
+async def test_an_interrupted_press_that_fails_is_not_an_unexpected_error(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The error of an action whose caller is gone is not logged with a stack trace."""
+
+    sent, answered = asyncio.Event(), asyncio.Event()
+
+    async def refuse(_: VoltalisProviderVoltalisApi) -> None:
+        sent.set()
+        await answered.wait()
+        raise VoltalisConnectionException("down")
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "stop_modulation", refuse)
+    press = asyncio.create_task(
+        fixture.get_home_assistant_voltalis_module().stop_modulation_manager.async_stop_modulation()
+    )
+    await sent.wait()
+    press.cancel()
+    answered.set()
+    await fixture.hass.async_block_till_done(True)
+    gc.collect()
+
+    assert timedelta(0) < _get_remaining_time(fixture) <= timedelta(minutes=5)
+    assert not [record for record in caplog.records if record.name in ("homeassistant", "asyncio") and record.exc_info]
 
 
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]

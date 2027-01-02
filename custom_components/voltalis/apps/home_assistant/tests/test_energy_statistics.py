@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator
 from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.recorder import Recorder
@@ -25,6 +26,7 @@ from custom_components.voltalis.lib.domain.devices_management.energy.device_ener
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_builder import EnergyContractBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_stub import DateProviderStub
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_stub import VoltalisProviderStub
 
@@ -344,6 +346,36 @@ async def test_failed_update_is_logged_and_does_not_raise(
     assert "Voltalis energy statistics update failed" in caplog.text
     assert await fixture.get_statistics(SYSTEM_ENERGY) == []
     await fixture.publisher.async_stop()
+
+
+@pytest.mark.integration
+async def test_an_unreachable_api_is_not_an_unexpected_error(
+    fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: an outage after midnight was logged as an error, with a stack trace."""
+
+    monkeypatch.setattr(
+        fixture.provider, "get_devices_daily_energy", AsyncMock(side_effect=VoltalisConnectionException("down"))
+    )
+    fixture.publisher.start()
+    await fixture.hass.async_block_till_done(wait_background_tasks=True)
+    await fixture.publisher.async_stop()
+    assert not [record for record in caplog.records if record.name == __name__ and record.levelno > logging.INFO]
+
+
+@pytest.mark.integration
+async def test_a_site_without_any_record_imports_its_history_once(
+    fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: a new installation requested a whole year at every update."""
+
+    fixture.publisher.HISTORY_DAYS = 10
+    get_energy = AsyncMock(return_value={})
+    monkeypatch.setattr(fixture.provider, "get_devices_daily_energy", get_energy)
+    await fixture.publisher.async_update()
+    assert get_energy.await_count == 10
+    await fixture.publisher.async_update()
+    assert get_energy.await_count == 11
 
 
 @pytest.mark.integration

@@ -72,6 +72,12 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             return UpdateFailed("Voltalis API unavailable")
         self.__logged_errors.add(type(err))
 
+        if self._voltalis_module.entry.state is ConfigEntryState.SETUP_IN_PROGRESS and isinstance(
+            err, VoltalisException
+        ):
+            # Not logged here: each retry of the setup has new coordinators, and Home Assistant logs the reason once
+            return UpdateFailed(f"Voltalis error: {err}")
+
         if isinstance(err, VoltalisAuthenticationException):
             self.logger.error("Voltalis authentication failed: %s", err)
             return UpdateFailed("Authentication failed")

@@ -26,6 +26,7 @@ from custom_components.voltalis.lib.application.devices_management.handlers.devi
 from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import DeviceEnergy, EnergyRecord
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 
 PEAK = "peak"
@@ -93,7 +94,7 @@ class VoltalisEnergyStatisticsPublisher:
     # ------------------------------------------------------------------
 
     def start(self) -> None:
-        """Catch up in the background now, then update after each refresh of the energy coordinator."""
+        """Catch up in the background now, then update after each refresh of the energy or of the contract."""
         if not self.__remove_listeners:
             # The contract too: Home Assistant only refreshes a coordinator that has a listener, and every contract
             # sensor can be disabled
@@ -132,6 +133,9 @@ class VoltalisEnergyStatisticsPublisher:
             await self.async_update()
         except asyncio.CancelledError:
             raise
+        except VoltalisConnectionException as err:
+            # Like the coordinators: the next update catches up
+            self.__logger.info("Voltalis energy statistics update failed: %s", err)
         except Exception:
             self.__logger.exception("Voltalis energy statistics update failed")
 
@@ -160,8 +164,12 @@ class VoltalisEnergyStatisticsPublisher:
             }
             known_days = [self.__day_of(last_statistic) for last_statistic in last_statistics if last_statistic]
 
-            is_history_import = bool(missing_ids) or not known_days
-            first_day = today - timedelta(days=self.HISTORY_DAYS) if is_history_import else min(known_days)
+            is_history_import = bool(missing_ids)
+            if is_history_import:
+                first_day = today - timedelta(days=self.HISTORY_DAYS)
+            else:
+                # No day is known when the import found nothing: Voltalis had no data at all
+                first_day = min(known_days, default=today - timedelta(days=1))
             self.__logger.debug("Updating Voltalis energy statistics since %s", first_day)
 
             if is_history_import:

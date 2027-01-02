@@ -1,15 +1,16 @@
 """E2E tests for the Voltalis integration initialization."""
 
 import asyncio
+import logging
 from collections import Counter
 from collections.abc import AsyncGenerator, Iterable
 from datetime import timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
-from homeassistant.const import Platform
+from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -334,6 +335,49 @@ async def test_the_setup_requests_each_data_once(fixture: HomeAssistantFixture) 
     count = Counter(fixture.voltalis_server.get_requested_paths()) - count_before
     for route in ("managed-appliance", "autodiag", "manualsetting", "subscriber-contract", "quicksettings"):
         assert count[f"/api/site/1/{route}"] == 1, route
+
+
+@pytest.mark.e2e
+async def test_a_setup_that_fails_after_the_platforms_can_be_retried(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the platforms stayed loaded, so the next setup could not add them."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    with monkeypatch.context() as context:
+        context.setattr(VoltalisHomeAssistantModule, "cleanup_empty_devices", Mock(side_effect=ValueError("bug")))
+        assert not await fixture.hass.config_entries.async_setup(entry.entry_id)
+        await fixture.hass.async_block_till_done(True)
+        assert fixture.get_entity_state("climate.heater_1").state == STATE_UNAVAILABLE
+
+    assert await fixture.hass.config_entries.async_reload(entry.entry_id)
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state("climate.heater_1").state != STATE_UNAVAILABLE
+
+
+@pytest.mark.e2e
+async def test_the_reason_of_a_failed_setup_is_shown_and_logged_once(
+    fixture: HomeAssistantFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: no reason in the interface, and the same error in the logs at each retry."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
+    caplog.clear()
+    for _ in range(3):
+        await fixture.hass.config_entries.async_reload(entry.entry_id)
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.reason is not None and "live power" in entry.reason.lower()
+    assert not [
+        record
+        for record in caplog.records
+        if record.name.startswith("custom_components.voltalis.0")
+        and record.levelno >= logging.INFO
+        and "Voltalis connection error" in record.getMessage()
+    ]
 
 
 # We can't use the module-level because of the hass fixture scope

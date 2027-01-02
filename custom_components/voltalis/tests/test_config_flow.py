@@ -873,6 +873,22 @@ async def test_options_flow_rejects_invalid_temperatures(fixture: HomeAssistantF
         )
 
 
+@pytest.mark.e2e
+async def test_step_reconfigure_of_a_removed_entry_aborts(fixture: HomeAssistantFixture) -> None:
+    """Regression: unknown error when the entry was removed while the form was open."""
+
+    fixture.voltalis_server.given_login_ok()
+    entry = MockConfigEntry(domain=DOMAIN, data={"username": "a@example.com", "password": "secret", "site_id": "1"})
+    entry.add_to_hass(fixture.hass)
+    form = await entry.start_reconfigure_flow(fixture.hass)
+    await fixture.hass.config_entries.async_remove(entry.entry_id)
+
+    result = await fixture.hass.config_entries.flow.async_configure(
+        form["flow_id"], user_input={"username": "a@example.com", "password": "new"}
+    )
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "entry_removed")
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

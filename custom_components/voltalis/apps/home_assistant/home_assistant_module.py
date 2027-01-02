@@ -96,6 +96,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.energy_statistics_publisher: VoltalisEnergyStatisticsPublisher | None = None
         self.__coordinators: list[BaseVoltalisCoordinator] = []
         self.__stop_time_trackings: list[Callable[[], None]] = []
+        self.__are_platforms_loaded = False
 
     async def async_setup_entry(
         self,
@@ -144,6 +145,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         except BaseException:
             # Home Assistant does not unload an entry whose setup failed: leave no timer and no open session behind
             await self.__unload_publishers()
+            if self.__are_platforms_loaded:
+                await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)
             await self.__unload_coordinators()
             await self.__async_logout()
             raise
@@ -208,6 +211,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         # forward setup to sensor platform
         await self.hass.config_entries.async_forward_entry_setups(self.entry, self.PLATFORMS)
+        self.__are_platforms_loaded = True
 
         # Cleanup devices without entities to prevent shadow devices after initial setup
         self.cleanup_empty_devices()
@@ -289,6 +293,9 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             return_exceptions=True,
         )
         for result in results:
+            if isinstance(result, ConfigEntryNotReady) and not str(result):
+                # Home Assistant shows this message, and logs it once however many times the setup is retried
+                raise ConfigEntryNotReady(str(result.__cause__)) from result
             if isinstance(result, BaseException):
                 raise result
 

@@ -7,6 +7,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from custom_components.voltalis.apps.home_assistant.run_to_completion import async_run_to_completion
 from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.application.load_shedding.handlers.stop_modulation_handler import (
     StopModulationHandler,
@@ -52,8 +53,8 @@ class StopModulationManager:
     async def async_stop_modulation(self) -> None:
         """Stop the load shedding. Raise VoltalisStopModulationException if it is too early, or if it failed."""
 
-        # An automation that restarts cancels its running action: the date of a sent request must still be stored
-        await asyncio.shield(self._hass.async_create_task(self._async_stop_modulation()))
+        # The date of a request that was sent must be stored, whatever happens to the caller
+        await async_run_to_completion(self._hass, self._async_stop_modulation())
 
     async def _async_stop_modulation(self) -> None:
         # Two presses at the same time must not both pass the cooldown check

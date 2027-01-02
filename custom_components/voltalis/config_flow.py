@@ -280,7 +280,9 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         password = self.__get_password_input(user_input)
 
         entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
-        assert entry is not None
+        if entry is None:
+            # Removed while the form was open
+            return self.async_abort(reason="entry_removed")
 
         if user_input is not None:
             sites = await self.__async_validate(username=username, password=password, errors=errors)
