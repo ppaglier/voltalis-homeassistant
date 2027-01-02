@@ -9,41 +9,33 @@ This guide provides technical information for developers contributing to the Vol
 - [Running and Debugging](#running-and-debugging)
 - [Key Concepts](#key-concepts)
 - [Troubleshooting](#troubleshooting)
+- [Before Opening a PR](#before-opening-a-pr)
 
 ## Architecture Overview
 
-The integration follows **Domain-Driven Design (DDD)** with three main layers:
+The integration is a thin Home Assistant layer (`apps/home_assistant/`) on top of a
+layered library (`lib/`: domain, application, infrastructure).
 
-### 1. Domain Layer (`lib/domain/`)
+More detail in `docs/`:
 
-Pure business logic with no external dependencies. Contains:
-- **Models**: Device, EnergyContract, Program, ManualSetting
-- **Enums**: DeviceTypeEnum, DeviceModeEnum, HVACModeEnum
-- **Builders**: DeviceBuilder, EnergyContractBuilder, etc.
-- **Exceptions**: VoltalisException, VoltalisAuthenticationException, etc.
+- [Architecture](docs/architecture.md): layers, coordinators, entities, migrations, design choices
+- [Energy statistics](docs/energy-statistics.md): how consumption and cost reach the Energy dashboard
+- [Voltalis API](docs/voltalis-api.md): vocabulary and endpoints
 
-### 2. Application Layer (`lib/application/`)
+### Where does my code go?
 
-Use-case handlers that orchestrate domain logic and coordinate with providers:
-- **Handlers**: GetDevicesHandler, SetDevicePresetHandler, GetLiveConsumptionHandler
-- **Commands**: Action requests (e.g., SetDeviceTemperatureCommand)
-- **Queries**: Data retrieval (e.g., GetDevicesQuery)
-- **DTOs**: Data transfer objects for API responses
+| I am adding… | Put it in |
+|---|---|
+| A business rule or a Voltalis concept | `lib/domain/` |
+| A use case (read or write) | a handler in `lib/application/`, registered in `VoltalisModule.setup_handlers()` |
+| A Voltalis endpoint or field | `VoltalisProvider` + `VoltalisProviderVoltalisApi` + DTO + `VoltalisProviderStub` + `MockVoltalisServer` |
+| Periodic polling | a coordinator calling one handler |
+| An entity | `apps/home_assistant/entities/` + its platform file + translations (`strings.json`, `translations/en.json`, `translations/fr.json`) |
+| A library enum shown to Home Assistant | its enum in `lib/` + both tables in `apps/home_assistant/converters.py` |
 
-### 3. Infrastructure Layer (`lib/infrastructure/`)
-
-External integrations (API clients, database, providers):
-- **Providers**: VoltalisClientAiohttp, VoltalisProviderVoltalisApi, DateProviderReal
-- **DTOs**: API request/response models
-- **Tests**: Mock implementations (stubs) for testing
-
-### Home Assistant Integration Layer (`apps/home_assistant/`)
-
-Home Assistant specific code:
-- **Coordinators**: DataUpdateCoordinator subclasses for polling and error recovery
-- **Entities**: Climate, Sensor, Switch, Select, WaterHeater
-- **Config Flow**: User configuration and authentication
-- **Module**: Dependency injection and setup
+Entities never call the provider directly: they go through a handler. `lib/` never imports `homeassistant`
+(ruff rule `TID251` fails the lint otherwise), and entities never expose a library enum value as a Home Assistant
+value: they convert it with `apps/home_assistant/converters.py`.
 
 ## Setting Up Development Environment
 
@@ -52,15 +44,15 @@ Home Assistant specific code:
 ```bash
 git clone https://github.com/ppaglier/voltalis-homeassistant.git
 cd voltalis-homeassistant
-poetry install
+uv sync
 ```
 
 ### 2. Verify Installation
 
 ```bash
-poetry run task lint
-poetry run task typecheck
-poetry run task test:all
+uv run task lint
+uv run task typecheck
+uv run task test:all
 ```
 
 ### 3. Start Home Assistant with Docker
@@ -70,8 +62,8 @@ docker compose up
 ```
 
 This starts:
-- Home Assistant on `http://localhost:8123`
-- The integration is automatically mounted as a custom component
+- Home Assistant on `http://localhost` (port 80, see `compose.yaml`)
+- The integration mounted read-only as a custom component (`/config/custom_components/voltalis`)
 
 ### 4. IDE Setup
 
@@ -83,8 +75,8 @@ This starts:
 
 **PyCharm**:
 - Open the project folder
-- PyCharm auto-detects the Poetry environment
-- Configure run configuration for `poetry run task ...`
+- PyCharm auto-detects the uv environment (`.venv`)
+- Configure run configuration for `uv run task ...`
 
 ## Running and Debugging
 
@@ -92,25 +84,25 @@ This starts:
 
 ```bash
 # All tests with coverage
-poetry run task test:cov:check
+uv run task test:cov
 
 # Specific test category
-poetry run task test:unit
-poetry run task test:integration
-poetry run task test:e2e
+uv run task test:unit
+uv run task test:integration
+uv run task test:e2e
 
 # Single test
-pytest custom_components/voltalis/lib/application/devices_management/tests/handlers/devices/test_get_devices_handler.py -v
+uv run pytest custom_components/voltalis/lib/application/devices_management/tests/handlers/devices/test_get_devices_handler.py -v
 
 # With debug output
-pytest custom_components/voltalis/tests/test_climate.py -v -s
+uv run pytest custom_components/voltalis/tests/test_climate.py -v -s
 ```
 
 ### Type Checking
 
 ```bash
 # Check all types
-poetry run task typecheck
+uv run task typecheck
 
 # Check specific file
 mypy custom_components/voltalis/lib/domain/devices_management/devices/device.py
@@ -120,10 +112,10 @@ mypy custom_components/voltalis/lib/domain/devices_management/devices/device.py
 
 ```bash
 # Check all issues
-poetry run task lint
+uv run task lint
 
 # Fix issues automatically
-poetry run task lint:fix
+uv run task lint:fix
 
 # Check specific file
 ruff check custom_components/voltalis/climate.py --fix
@@ -133,10 +125,10 @@ ruff check custom_components/voltalis/climate.py --fix
 
 ```bash
 # Check formatting
-poetry run task format
+uv run task format
 
 # Fix formatting
-poetry run task format:fix
+uv run task format:fix
 ```
 
 ### Docker Compose
@@ -146,7 +138,7 @@ poetry run task format:fix
 docker compose up -d
 
 # View logs
-docker compose logs -f home-assistant
+docker compose logs -f voltalis-homeassistant
 
 # Stop
 docker compose down
@@ -159,8 +151,8 @@ docker compose down -v
 
 Home Assistant is run in the container with the integration mounted. To debug:
 
-1. Check logs: `docker compose logs -f home-assistant`
-2. Access UI: `http://localhost:9123`
+1. Check logs: `docker compose logs -f voltalis-homeassistant`
+2. Access UI: `http://localhost`
 3. Add the Voltalis integration via Settings > Devices & Services
 4. Check integration logs in Home Assistant logs
 
@@ -192,10 +184,14 @@ class VoltalisDeviceCoordinator(BaseVoltalisCoordinator[dict[int, DeviceDto]]):
 ```
 
 **Key features**:
-- Automatic retry with exponential backoff
-- Handles 401 errors with reauth flow
-- Logs errors once (not spammy)
-- Updates all subscribed entities
+- Map `Voltalis*Exception` to `UpdateFailed` (entities become unavailable)
+- Start the reauth flow on `VoltalisAuthenticationException`
+- Log errors once per outage (`_was_unavailable`)
+- Notify all subscribed entities
+
+The HTTP client itself re-logs in and retries **once** on a 401. There is no exponential backoff
+beyond Home Assistant's own coordinator scheduling. See
+[Architecture](docs/architecture.md#coordinators).
 
 ### Handlers
 
@@ -240,12 +236,16 @@ def test_get_devices(fixture: DeviceManagementFixture) -> None:
 
 ## Troubleshooting
 
-### Poetry Lock Issues
+### Lock Issues
 
 ```bash
-# Remove lock and reinstall
-rm poetry.lock
-poetry install
+# Resolve again after editing the dependencies in pyproject.toml
+uv lock
+uv sync
+
+# Rebuild a broken environment
+rm -rf .venv
+uv sync
 ```
 
 ### Type Check Fails but Tests Pass
@@ -288,10 +288,10 @@ pytest --cache-clear
 
 ### Home Assistant Not Loading Integration
 
-1. Check container logs: `docker compose logs home-assistant`
+1. Check container logs: `docker compose logs voltalis-homeassistant`
 2. Ensure manifest.json is valid JSON
 3. Check config_flow.py syntax
-4. Restart Home Assistant: `docker compose restart home-assistant`
+4. Restart Home Assistant: `docker compose restart voltalis-homeassistant`
 
 ## Further Reading
 
@@ -299,6 +299,14 @@ pytest --cache-clear
 - [Home Assistant integration documentation](https://developers.home-assistant.io/docs/creating_integrations_intro/)
 - [Pydantic validation](https://docs.pydantic.dev/latest/)
 - [Pytest best practices](https://docs.pytest.org/en/stable/goodpractices.html)
+
+## Before Opening a PR
+
+- [ ] `uv run task lint`, `format`, `typecheck`, `test:miss`, `test:all` and `test:cov:report` (>= 95 %) pass
+- [ ] Every new test has one marker: `unit`, `integration` or `e2e`
+- [ ] No unique ID or statistic ID changed, or `CUSTOM_SUFFIX_MAPPING` covers the rename
+- [ ] User-visible change documented in **both** `README.md` and `README.fr.md`
+- [ ] `docs/` updated if the architecture or the energy statistics changed
 
 ## Security & Observability Checklist
 

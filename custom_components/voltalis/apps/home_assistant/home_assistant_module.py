@@ -1,29 +1,38 @@
 import asyncio
 import logging
+from typing import cast
 
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.recorder import DATA_INSTANCE
 from homeassistant.util import dt as dt_util
 from pydantic import SecretStr
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
 from custom_components.voltalis.apps.home_assistant.coordinators.device import VoltalisDeviceCoordinator
-from custom_components.voltalis.apps.home_assistant.coordinators.device_daily_consumption import (
-    VoltalisDeviceDailyConsumptionCoordinator,
+from custom_components.voltalis.apps.home_assistant.coordinators.device_daily_energy import (
+    VoltalisDeviceEnergyDailyCoordinator,
 )
 from custom_components.voltalis.apps.home_assistant.coordinators.device_health import VoltalisDeviceHealthCoordinator
-from custom_components.voltalis.apps.home_assistant.coordinators.device_realtime_consumption import (
-    VoltalisLiveConsumptionCoordinator,
-)
 from custom_components.voltalis.apps.home_assistant.coordinators.energy_contract import (
     VoltalisEnergyContractCoordinator,
 )
+from custom_components.voltalis.apps.home_assistant.coordinators.live_power import VoltalisLivePowerCoordinator
 from custom_components.voltalis.apps.home_assistant.coordinators.program import VoltalisProgramCoordinator
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
     VoltalisConfigEntry,
     VoltalisConfigEntryData,
+    get_default_entry_title,
+)
+from custom_components.voltalis.apps.home_assistant.load_shedding.stop_modulation_manager import (
+    StopModulationManager,
+)
+from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
+from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
+    VoltalisEnergyStatisticsPublisher,
 )
 from custom_components.voltalis.const import (
     CONF_CLIMATE_MAX_TEMP,
@@ -34,6 +43,7 @@ from custom_components.voltalis.const import (
     CONF_DEFAULT_TEMP,
     CONF_DEFAULT_WATER_HEATER_TEMP,
     CONF_LOG_LEVEL,
+    CONF_SITE_ID,
     DEFAULT_AWAY_TEMP,
     DEFAULT_CLIMATE_MAX_TEMP,
     DEFAULT_CLIMATE_MIN_TEMP,
@@ -46,6 +56,12 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisSiteNotFoundException,
+    VoltalisValidationException,
+)
+from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_real import DateProviderReal
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
@@ -55,7 +71,11 @@ from custom_components.voltalis.lib.voltalis_module import VoltalisModule, Volta
 
 
 class VoltalisHomeAssistantModule(VoltalisModule):
-    """Module to initialize the API using FastAPI."""
+    """Home Assistant composition root: builds the Voltalis module, coordinators and publishers."""
+
+    # Parent of the logger of each entry. The integration never sets its level: if it has one, it was set in Home
+    # Assistant (YAML, logger.set_level or "Enable debug logging") and replaces the option of every entry
+    LOGGER = logging.getLogger("custom_components.voltalis")
 
     PLATFORMS = [
         Platform.SENSOR,
@@ -63,6 +83,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         Platform.CLIMATE,
         Platform.WATER_HEATER,
         Platform.SWITCH,
+        Platform.BUTTON,
     ]
 
     def __init__(self) -> None:
@@ -70,36 +91,31 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         We can't do anything in the constructor,
         as we need to initialize the module asynchronously in async_setup_entry.
         """
-        pass
+        self.energy_statistics_publisher: VoltalisEnergyStatisticsPublisher | None = None
 
-    async def async_setup_entry(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> bool:
+    async def async_setup_entry(
+        self,
+        *,
+        hass: HomeAssistant,
+        entry: VoltalisConfigEntry,
+    ) -> bool:
         """Initialize the module. used in async_setup_entry"""
+
+        logger = self.__get_entry_logger(hass=hass, entry=entry)
 
         # Initialize the module
         self._voltalis_client = VoltalisClientAiohttp(
             session=async_get_clientsession(hass),
             base_url=VOLTALIS_API_BASE_URL,
+            logger=logger,
         )
-
-        logger = logging.getLogger("voltalis-home_assistant")
-
-        log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
-        log_level_mapping = {
-            LogLevelEnum.DEBUG: logging.DEBUG,
-            LogLevelEnum.INFO: logging.INFO,
-            LogLevelEnum.WARNING: logging.WARNING,
-            LogLevelEnum.ERROR: logging.ERROR,
-            LogLevelEnum.CRITICAL: logging.CRITICAL,
-        }
-        logger.setLevel(log_level_mapping.get(log_level, logging.INFO))
 
         super().__init__(
             # Providers
-            date_provider=DateProviderReal(
-                default_tz=dt_util.get_time_zone(hass.config.time_zone) or dt_util.get_default_time_zone()
-            ),
+            # Home Assistant's time zone: the system one can differ (UTC in a container without TZ)
+            date_provider=DateProviderReal(time_zone=dt_util.get_default_time_zone()),
             logger=logger,
-            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client),
+            voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client, logger=logger),
             config=VoltalisModuleConfig(
                 climate_min_temp=entry.options.get(CONF_CLIMATE_MIN_TEMP, DEFAULT_CLIMATE_MIN_TEMP),
                 climate_max_temp=entry.options.get(CONF_CLIMATE_MAX_TEMP, DEFAULT_CLIMATE_MAX_TEMP),
@@ -117,20 +133,60 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.hass = hass
         self.entry = entry
 
-        # ✅ store config entry data with reference to the module and coordinators
-        self.entry.runtime_data = VoltalisConfigEntryData(voltalis_home_assistant_module=self)
-
         self.hass.data.setdefault(DOMAIN, {})
 
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
 
-        await self._voltalis_client.login(
-            username=username,
-            password=password,
+        # Entries created before multi-site support have no site id: the account default site is used once,
+        # then stored in the entry (see __store_legacy_entry_site)
+        site_id: str | None = self.entry.data.get(CONF_SITE_ID)
+
+        try:
+            await self._voltalis_client.login(
+                username=username,
+                password=password,
+                site_id=site_id,
+            )
+            current_site_id = cast(str, self._voltalis_client.storage["site_id"])
+            # Also checks that a stored site is still on the account
+            sites = await self._voltalis_client.check_site(current_site_id)
+        except VoltalisAuthenticationException as err:
+            # Home Assistant starts the reauth flow for us
+            raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
+        except (HttpClientException, TimeoutError) as err:
+            # Home Assistant retries the setup later
+            raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
+        except VoltalisValidationException as err:
+            # The answer may be fixed on the Voltalis side: Home Assistant retries the setup later
+            raise ConfigEntryNotReady("Unexpected answer from the Voltalis API") from err
+        except VoltalisSiteNotFoundException as err:
+            # Retrying cannot help: the user has to remove the entry (or give back access to the site)
+            raise ConfigEntryError(
+                f"{err} Remove this entry, or reconfigure it with an account that manages this site."
+            ) from err
+
+        # ✅ store config entry data with reference to the module and coordinators
+        self.entry.runtime_data = VoltalisConfigEntryData(
+            voltalis_home_assistant_module=self,
+            site_id=current_site_id,
+            has_several_sites=len(sites) > 1,
         )
 
+        if site_id is None:
+            self.__store_legacy_entry_site(site_id=self.entry.runtime_data.site_id)
+
+        self.stop_modulation_manager = StopModulationManager(
+            hass=self.hass,
+            site_id=current_site_id,
+            handler=self.stop_modulation_handler,
+        )
+        await self.stop_modulation_manager.async_load()
+
         await self.__load_coordinators()
+
+        # Migrate old devices & entities to new structure if needed
+        await energy_migration.migrate(home_assistant_module=self)
 
         # forward setup to sensor platform
         await self.hass.config_entries.async_forward_entry_setups(self.entry, self.PLATFORMS)
@@ -138,10 +194,37 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # Cleanup devices without entities to prevent shadow devices after initial setup
         self.cleanup_empty_devices()
 
+        self.__load_publishers()
+
         return True
+
+    def __get_entry_logger(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> logging.Logger:
+        """Return the logger of this entry only, at the level of its log_level option."""
+
+        logger = self.LOGGER.getChild(entry.entry_id)
+        log_level: LogLevelEnum = entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL)
+        log_level_mapping = {
+            LogLevelEnum.DEBUG: logging.DEBUG,
+            LogLevelEnum.INFO: logging.INFO,
+            LogLevelEnum.WARNING: logging.WARNING,
+            LogLevelEnum.ERROR: logging.ERROR,
+            LogLevelEnum.CRITICAL: logging.CRITICAL,
+        }
+        entry_level = log_level_mapping.get(log_level, logging.INFO)
+
+        @callback
+        def apply_level(_event: Event | None = None) -> None:
+            # NOTSET: the level of the parent applies
+            logger.setLevel(entry_level if self.LOGGER.level == logging.NOTSET else logging.NOTSET)
+
+        apply_level()
+        entry.async_on_unload(hass.bus.async_listen(EVENT_LOGGING_CHANGED, apply_level))
+        return logger
 
     async def async_unload_entry(self) -> bool:
         """Unload the module."""
+
+        await self.__unload_publishers()
 
         # Unload platforms FIRST before closing the client session
         unload_ok = await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)
@@ -163,8 +246,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         self.device_coordinator = VoltalisDeviceCoordinator(entry=self.entry)
         self.device_health_coordinator = VoltalisDeviceHealthCoordinator(entry=self.entry)
-        self.device_daily_consumption_coordinator = VoltalisDeviceDailyConsumptionCoordinator(entry=self.entry)
-        self.live_consumption_coordinator = VoltalisLiveConsumptionCoordinator(entry=self.entry)
+        self.device_energy_daily_coordinator = VoltalisDeviceEnergyDailyCoordinator(entry=self.entry)
+        self.live_power_coordinator = VoltalisLivePowerCoordinator(entry=self.entry)
         self.energy_contract_coordinator = VoltalisEnergyContractCoordinator(entry=self.entry)
         self.programs_coordinator = VoltalisProgramCoordinator(entry=self.entry)
 
@@ -172,24 +255,83 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         arr: list[BaseVoltalisCoordinator] = [
             self.device_coordinator,
             self.device_health_coordinator,
-            self.device_daily_consumption_coordinator,
-            self.live_consumption_coordinator,
+            self.device_energy_daily_coordinator,
+            self.live_power_coordinator,
             self.energy_contract_coordinator,
             self.programs_coordinator,
         ]
 
         await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in arr))
 
-        # For consumption, start time-based scheduling after initial refresh
-        self.device_daily_consumption_coordinator.start_time_tracking()
-        self.live_consumption_coordinator.start_time_tracking()
+        # For energy, start time-based scheduling after initial refresh
+        self.device_energy_daily_coordinator.start_time_tracking()
+        self.live_power_coordinator.start_time_tracking()
 
     async def __unload_coordinators(self) -> None:
         """Unload all coordinators."""
 
-        # Stop time tracking for consumption coordinators
-        self.device_daily_consumption_coordinator.stop_time_tracking()
-        self.live_consumption_coordinator.stop_time_tracking()
+        # Stop time tracking for energy coordinators
+        self.device_energy_daily_coordinator.stop_time_tracking()
+        self.live_power_coordinator.stop_time_tracking()
+
+    def __load_publishers(self) -> None:
+        """Set up all publishers."""
+
+        if DATA_INSTANCE not in self.hass.data:
+            return
+
+        self.energy_statistics_publisher = VoltalisEnergyStatisticsPublisher(
+            hass=self.hass,
+            entry_id=self.entry.entry_id,
+            site_id=self.entry.runtime_data.site_id,
+            logger=self.logger,
+            date_provider=self.date_provider,
+            energy_coordinator=self.device_energy_daily_coordinator,
+            energy_contract_coordinator=self.energy_contract_coordinator,
+            daily_energy_handler=self.get_devices_daily_energy_handler,
+        )
+        self.energy_statistics_publisher.start()
+
+    async def __unload_publishers(self) -> None:
+        """Unload all publishers."""
+
+        if self.energy_statistics_publisher is not None:
+            await self.energy_statistics_publisher.async_stop()
+            self.energy_statistics_publisher = None
+
+    def __store_legacy_entry_site(self, *, site_id: str) -> None:
+        """
+        Store the site of an entry created before multi-site support, so it stays on this site even if the
+        account default site changes, and give the entry the same unique ID and title as the entries added since.
+        The integration has no update listener, so updating the entry does not reload it.
+        """
+
+        username = self.entry.data["username"]
+        new_unique_id = f"{username}_{site_id}"
+
+        unique_id_taken = any(
+            other.unique_id == new_unique_id
+            for other in self.hass.config_entries.async_entries(DOMAIN, include_ignore=True)
+            if other.entry_id != self.entry.entry_id
+        )
+        if unique_id_taken:
+            # Should not happen (the config flow does not offer a site that is already configured): keep the old
+            # unique ID rather than having two entries with the same one
+            self.logger.warning(
+                "Another Voltalis entry already uses the unique ID of site %s, keeping the current unique ID",
+                site_id,
+            )
+
+        # Rename the entry like the entries added since, unless the user changed its default title (the username)
+        title = get_default_entry_title(username=username, site_id=site_id) if self.entry.title == username else None
+
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_SITE_ID: site_id},
+            unique_id=self.entry.unique_id if unique_id_taken else new_unique_id,
+            title=title or self.entry.title,
+        )
+        self.logger.info("Voltalis entry linked to site %s", site_id)
 
     def cleanup_empty_devices(self) -> None:
         """Cleanup devices with no entities to prevent shadow devices"""

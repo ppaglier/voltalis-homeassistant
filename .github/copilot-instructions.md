@@ -6,13 +6,21 @@ Voltalis Home Assistant is a custom integration that connects Voltalis devices t
 for climate, water heater, sensors, switches, and selects, backed by a layered domain/application/infrastructure
 library and Home Assistant specific coordinators and entities.
 
+## Documentation map
+
+- `DEV_GUIDE.md`: setup, commands, where code goes, PR checklist
+- `CONTRIBUTING.md`: code style, tests, commits, **release workflow**
+- `docs/architecture.md`: patterns behind the code, layers, coordinators, entities, unique-ID migrations
+- `docs/energy-statistics.md`: Recorder external statistics, catch-up and history import
+- `docs/voltalis-api.md`: Voltalis vocabulary and endpoints
+
 ## Architecture
 
 ### Home Assistant integration layer
 
 - **Entry point**: `custom_components/voltalis/__init__.py`
 - **Config flow and options**: `custom_components/voltalis/config_flow.py`
-- **Platforms**: climate, sensor, select, switch, water_heater
+- **Platforms**: climate, sensor, select, switch, water_heater, button
 - **Coordinators**: centralize polling and error handling under `custom_components/voltalis/apps/home_assistant/coordinators`
 
 ### Library layer (DDD-style)
@@ -32,18 +40,18 @@ library and Home Assistant specific coordinators and entities.
 
 ## Development Workflow
 
-### Commands (Poetry + Taskipy)
+### Commands (uv + Taskipy)
 
 ```bash
 # Setup
-poetry install                    # Install dependencies
-poetry run task lint              # Lint checks
-poetry run task format            # Format checks
-poetry run task typecheck         # Type checks
-poetry run task test:unit         # Unit tests
-poetry run task test:integration  # Integration tests
-poetry run task test:e2e          # End-to-end tests
-poetry run task test:cov:check    # Test coverage
+uv sync                       # Install dependencies
+uv run task lint              # Lint checks
+uv run task format            # Format checks
+uv run task typecheck         # Type checks
+uv run task test:unit         # Unit tests
+uv run task test:integration  # Integration tests
+uv run task test:e2e          # End-to-end tests
+uv run task test:cov          # Test coverage
 
 # Docker Compose
 docker compose up        # Start Home Assistant
@@ -52,10 +60,17 @@ docker compose up        # Start Home Assistant
 ### Critical Conventions
 
 1. **User docs focus** - README.md and README.fr.md are for Home Assistant users only.
-2. **Tech docs separation** - Developer guidance goes in a separate file (e.g., DEV_GUIDE.md).
+2. **Tech docs separation** - Developer guidance goes in `DEV_GUIDE.md`, `CONTRIBUTING.md` and `docs/`.
 3. **Tests markers** - Tests are separated by pytest markers: `unit`, `integration`, `e2e`. Every test must have at least one of these tags.
 4. **Error handling** - Use Voltalis exceptions and surface actionable errors in coordinators.
 5. **Types everywhere** - No untyped defs; keep mypy strict.
+
+## Releases
+
+- Follow the [release workflow](../CONTRIBUTING.md#release-workflow) step by step, and write the notes from the
+  [release template](release_template.md). Read both before acting: do not infer the process from previous releases.
+- Merge, publish or bypass a branch rule only when a maintainer asks for it.
+- If the documentation does not match what GitHub requires, say so and fix the documentation.
 
 ## Security and Privacy
 

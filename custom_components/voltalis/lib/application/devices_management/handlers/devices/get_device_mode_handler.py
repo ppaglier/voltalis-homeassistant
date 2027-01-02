@@ -1,7 +1,5 @@
 from enum import StrEnum
 
-from homeassistant.components.climate.const import PRESET_AWAY, PRESET_COMFORT, PRESET_ECO, PRESET_NONE
-
 from custom_components.voltalis.lib.application.devices_management.queries.get_device_mode_query import (
     GetDeviceModeQuery,
 )
@@ -9,15 +7,15 @@ from custom_components.voltalis.lib.domain.devices_management.devices.device_enu
 
 
 class DeviceCurrentModeEnum(StrEnum):
-    """Enum for device presets"""
+    """Current mode of a device (converted to Home Assistant values in apps/home_assistant/converters.py)"""
 
-    COMFORT = PRESET_COMFORT
-    ECO = PRESET_ECO
-    AWAY = PRESET_AWAY
+    COMFORT = "comfort"
+    ECO = "eco"
+    AWAY = "away"
     TEMPERATURE = "temperature"
 
     ON = "on"
-    OFF = PRESET_NONE
+    OFF = "off"
     AUTO = "auto"
 
 

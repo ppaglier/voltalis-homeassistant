@@ -16,4 +16,4 @@ class TurnOffDeviceCommand(CustomModel):
     device: DeviceDto
     fallback_mode: DeviceModeEnum | None = None
     fallback_temperature: float | None = None
-    duration_hours: int | None = None
+    duration_hours: float | None = None

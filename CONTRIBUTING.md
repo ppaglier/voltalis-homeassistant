@@ -14,10 +14,12 @@ We would love for you to contribute and help make it even better than it is toda
 
 ## Getting Started
 
+Before your first change, read the [Developer Guide](DEV_GUIDE.md) and the [architecture](docs/architecture.md).
+
 ### Prerequisites
 
 - Python 3.14+
-- Poetry (for dependency management)
+- [uv](https://docs.astral.sh/uv/) (dependency management; `uv python install 3.14` installs Python if needed)
 - A Home Assistant instance for testing (optional but recommended)
 
 ### Local Setup
@@ -32,15 +34,15 @@ cd voltalis-homeassistant
 2. Install dependencies:
 
 ```bash
-poetry install
+uv sync
 ```
 
 3. Verify the setup:
 
 ```bash
-poetry run task lint
-poetry run task typecheck
-poetry run task test:all
+uv run task lint
+uv run task typecheck
+uv run task test:all
 ```
 
 ## Contributing via Fork
@@ -100,19 +102,19 @@ Then go to your fork on GitHub and click "Create Pull Request". Target the `dev`
 
 ```bash
 # Unit tests only
-poetry run task test:unit
+uv run task test:unit
 
 # Integration tests only
-poetry run task test:integration
+uv run task test:integration
 
 # E2E tests only
-poetry run task test:e2e
+uv run task test:e2e
 
 # All tests (with coverage)
-poetry run task test:cov:check
+uv run task test:cov
 
 # Check for tests without markers
-poetry run task test:miss
+uv run task test:miss
 ```
 
 ### Code Quality
@@ -121,19 +123,19 @@ Before committing, ensure your code passes all checks:
 
 ```bash
 # Linting
-poetry run task lint
+uv run task lint
 
 # Fix linting issues automatically
-poetry run task lint:fix
+uv run task lint:fix
 
 # Format check
-poetry run task format
+uv run task format
 
 # Fix formatting automatically
-poetry run task format:fix
+uv run task format:fix
 
 # Type checking
-poetry run task typecheck
+uv run task typecheck
 ```
 
 ### Recommended Workflow
@@ -142,16 +144,16 @@ poetry run task typecheck
 2. Make your changes
 3. Format and fix issues:
    ```bash
-   poetry run task format:fix
-   poetry run task lint:fix
+   uv run task format:fix
+   uv run task lint:fix
    ```
 4. Run tests:
    ```bash
-   poetry run task test:all
+   uv run task test:all
    ```
 5. Type check:
    ```bash
-   poetry run task typecheck
+   uv run task typecheck
    ```
 6. Commit your changes with a clear message
 7. Push and create a Pull Request
@@ -208,7 +210,7 @@ async def test_climate_entity_setup() -> None:
 ### Coverage Requirements
 
 - **Minimum 95%** test coverage required.
-- Use `poetry run task test:cov:check` to verify.
+- Use `uv run task test:cov` to verify.
 
 ### Writing Tests
 
@@ -243,56 +245,72 @@ We follow **Semantic Versioning** (MAJOR.MINOR.PATCH):
 
 ### Release Workflow
 
-#### Pre-release Flow
+This section is the only reference for releases. Follow it step by step, even when a previous release looks like a
+good model.
 
-1. **Create a pre-release branch** (e.g., `release/0.X.Y-beta`):
-   - Update version in `pyproject.toml` (top of file) and `manifest.json`
+| | Release candidate | Stable release |
+|---|---|---|
+| Version and tag | `0.X.Y-rc.N` | `0.X.Y` |
+| Released from | `dev` | `main` |
+| GitHub flag | Pre-release | Latest |
 
-2. **Create and merge PR**:
-   - Open a PR into `dev`
-   - Get reviewed and merge it
+The tag is the exact version, **without** a `v` prefix.
 
-3. **Create the GitHub Release**:
-   - Go to [Releases](https://github.com/ppaglier/voltalis-homeassistant/releases)
-   - Click "Create a new release"
-   - Tag: `0.X.Y-beta` (matching the version you updated)
-   - Title: `0.X.Y-beta`
-   - Description: Use the [Release Template](.github/RELEASE_TEMPLATE.md)
-   - **Target**: Select `dev` branch
-   - **Check**: "Set as a pre-release"
-   - Publish the release
+#### 1. Bump the version
 
-4. **GitHub Actions** will automatically build and publish the pre-release
+Every PR into `dev` or `main` must change the version: the `check-version-bump` check fails otherwise. Bump it in the
+PR that brings the change, or in a `release/0.X.Y` branch when the release has no other change. Three files hold it:
 
-#### Stable Release Flow
+- `custom_components/voltalis/manifest.json`
+- `pyproject.toml`
+- `uv.lock`, updated by running `uv lock`
 
-1. **Create a release branch** (e.g., `release/0.X.Y`):
-   - Update version in `pyproject.toml` (top of file) and `manifest.json`
+#### 2. Merge
 
-2. **Create and merge PR**:
-   - Open a PR into `dev`
-   - Get reviewed and merge it
+1. Open the PR into `dev`, never directly into `main`.
+2. Wait for the five required checks: `test`, `lint`, `check-version-bump`, `validate-hacs` and `validate-hassfest`.
+   On a PR from a first-time contributor, a maintainer must approve the workflows after **each** push.
+   A documentation-only PR stays blocked: `test` and `lint` do not run on it, and `check-version-bump` fails without a
+   new version. A maintainer has to bypass the checks to merge it.
+3. Squash-merge into `dev`. The squash commit follows the [commit message](#commit-messages) rules and credits the
+   authors with `Co-authored-by`.
+4. **Stable release only**: open a PR from `dev` to `main`, and merge it with a merge commit once the checks pass.
 
-3. **Merge to main**:
-   - Create a PR from `dev` → `main`
-   - Review and merge it
+`dev` and `main` require signed commits. GitHub blocks a PR that contains an unsigned one, even for a squash merge: the author
+signs it, or a maintainer decides to bypass the rule.
 
-4. **Create the GitHub Release**:
-   - Go to [Releases](https://github.com/ppaglier/voltalis-homeassistant/releases)
-   - Click "Create a new release"
-   - Tag: `0.X.Y` (matching the version you updated)
-   - Title: `0.X.Y`
-   - Description: Use the [Release Template](.github/RELEASE_TEMPLATE.md)
-   - **Target**: Select `main` branch
-   - Publish the release
+#### 3. Write the notes
 
-5. **GitHub Actions** will automatically build and publish the release
+Copy the [release template](.github/release_template.md) and fill it in from the changes since the previous release:
 
-### Release Notes
+```bash
+git fetch origin --tags
+git log --oneline <previous tag>..origin/dev    # origin/main for a stable release
+```
 
-All release notes are managed in [GitHub Releases](https://github.com/ppaglier/voltalis-homeassistant/releases).
+#### 4. Publish
 
-Use the [Release Template](.github/RELEASE_TEMPLATE.md) when creating a new release.
+Publish from the exact merge commit, whose checks passed:
+
+```bash
+# Release candidate
+gh release create 0.X.Y-rc.N --prerelease --latest=false --target <merge commit on dev> \
+  --title "0.X.Y-rc.N: Short summary" --notes-file <notes file>
+
+# Stable release
+gh release create 0.X.Y --latest --target <merge commit on main> \
+  --title "0.X.Y: Short summary" --notes-file <notes file>
+```
+
+The [Releases](https://github.com/ppaglier/voltalis-homeassistant/releases) page works too, with the same tag, target,
+title and "Set as a pre-release" choice.
+
+#### 5. Check
+
+- [ ] The `Zip Release` workflow succeeded and `voltalis-homeassistant.zip` is attached to the release.
+- [ ] The `manifest.json` inside the archive has the released version.
+- [ ] The tag points to the merge commit.
+- [ ] A release candidate is marked "Pre-release", and the latest stable release is still "Latest".
 
 ## Questions?
 

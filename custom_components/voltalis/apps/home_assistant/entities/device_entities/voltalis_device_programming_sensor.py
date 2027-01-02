@@ -22,7 +22,6 @@ class VoltalisDeviceProgrammingSensor(VoltalisDeviceEntity, SensorEntity):  # py
     _attr_options = [option for option in ProgramTypeEnum]
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
-    _unique_id_suffix = "device_programming"
 
     def __init__(self, entry: VoltalisConfigEntry, device: DeviceDto) -> None:
         """Initialize the sensor entity."""
@@ -31,15 +30,16 @@ class VoltalisDeviceProgrammingSensor(VoltalisDeviceEntity, SensorEntity):  # py
     @cached_property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
-        if self.native_value is None:
-            return "mdi:calendar-minus"
-        if self.native_value == ProgramTypeEnum.USER:
-            return "mdi:calendar-account-outline"
-        if self.native_value == ProgramTypeEnum.MANUAL:
-            return "mdi:calendar-edit-outline"
-        if self.native_value == ProgramTypeEnum.QUICK:
-            return "mdi:calendar-clock-outline"
-        return "mdi:calendar-blank-outline"
+        current = self.native_value
+        if current is not None:
+            if current == ProgramTypeEnum.USER:
+                return "mdi:calendar-account-outline"
+            if current == ProgramTypeEnum.MANUAL:
+                return "mdi:calendar-edit-outline"
+            if current == ProgramTypeEnum.QUICK:
+                return "mdi:calendar-clock-outline"
+            return "mdi:calendar-blank-outline"
+        return "mdi:calendar-minus"
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -55,7 +55,8 @@ class VoltalisDeviceProgrammingSensor(VoltalisDeviceEntity, SensorEntity):  # py
             return
 
         self._attr_native_value = new_value
-        self.async_write_ha_state()
+        # The base class invalidates cached properties (such as the icon), then writes the state
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override

@@ -1,6 +1,6 @@
 """Platform for Voltalis climate integration."""
 
-import probatio as vol
+import probatio
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
@@ -14,10 +14,17 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.apps.home_assistant.entities.device_entities.voltalis_climate import VoltalisClimate
+from custom_components.voltalis.const import CLIMATE_BOOST_DURATION, CLIMATE_MAX_DURATION
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceTypeEnum
 
 # Limit parallel updates (the DataUpdateCoordinator already centralizes calls)
 PARALLEL_UPDATES = 1
+
+# The upper bound also rejects infinity, which can't be converted to an end date
+DURATION_HOURS_VALIDATOR = probatio.All(
+    probatio.Coerce(float),
+    probatio.Range(min=0, min_included=False, max=CLIMATE_MAX_DURATION),
+)
 
 
 async def async_setup_entry(
@@ -40,7 +47,9 @@ async def async_setup_entry(
     all_entities: dict[str, VoltalisBaseEntity] = {sensor.unique_internal_name: sensor for sensor in climate_entities}
     async_add_entities(all_entities.values(), update_before_add=True)
     voltalis_home_assistant_module.logger.info(
-        f"Added {len(all_entities)} Voltalis climate entities: {list(all_entities.keys())}"
+        "Added %s Voltalis climate entities: %s",
+        len(all_entities),
+        list(all_entities.keys()),
     )
 
     # Register service actions
@@ -49,10 +58,10 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "set_manual_mode",
         {
-            vol.Required("entity_id"): cv.entity_ids,
-            vol.Optional("preset_mode"): cv.string,
-            vol.Optional("temperature"): vol.Coerce(float),
-            vol.Optional("duration_hours"): lambda v: None if v is None else cv.positive_int(v),
+            probatio.Required("entity_id"): cv.entity_ids,
+            probatio.Optional("preset_mode"): cv.string,
+            probatio.Optional("temperature"): probatio.Coerce(float),
+            probatio.Optional("duration_hours"): probatio.Any(None, DURATION_HOURS_VALIDATOR),
         },
         "async_service_set_manual_mode",
     )
@@ -60,7 +69,7 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "disable_manual_mode",
         {
-            vol.Required("entity_id"): cv.entity_ids,
+            probatio.Required("entity_id"): cv.entity_ids,
         },
         "async_service_disable_manual_mode",
     )
@@ -68,9 +77,9 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "set_quick_boost",
         {
-            vol.Required("entity_id"): cv.entity_ids,
-            vol.Optional("duration_hours", default=2): vol.Coerce(float),
-            vol.Optional("temperature"): vol.Coerce(float),
+            probatio.Required("entity_id"): cv.entity_ids,
+            probatio.Optional("duration_hours", default=CLIMATE_BOOST_DURATION): DURATION_HOURS_VALIDATOR,
+            probatio.Optional("temperature"): probatio.Coerce(float),
         },
         "async_service_set_quick_boost",
     )

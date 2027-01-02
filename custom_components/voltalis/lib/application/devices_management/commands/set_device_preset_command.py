@@ -16,6 +16,6 @@ class SetDevicePresetCommand(CustomModel):
     device: DeviceDto
     preset: DeviceCurrentPresetEnum
     temperature: float | None = None
-    duration_hours: int | None = None
+    duration_hours: float | None = None
     has_on_mode: bool = False
     climate_mode: bool = False

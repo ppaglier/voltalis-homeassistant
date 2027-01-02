@@ -62,7 +62,11 @@ class HttpClientAiohttp(HttpClient):
             request={
                 "url": str(exception.request_info.url),  # pyright: ignore[reportAttributeAccessIssue]
                 "method": exception.request_info.method,  # pyright: ignore[reportAttributeAccessIssue]
-                "headers": dict(exception.request_info.headers),  # pyright: ignore[reportAttributeAccessIssue]
+                # Never keep the bearer token in an exception that may end up in logs
+                "headers": {
+                    key: "***" if key.lower() == "authorization" else value
+                    for key, value in exception.request_info.headers.items()  # pyright: ignore[reportAttributeAccessIssue]
+                },
             }
             if hasattr(exception, "request_info")
             else {},

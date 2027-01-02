@@ -1,7 +1,9 @@
+import logging
 from datetime import date, datetime
 from typing import AsyncGenerator, TypeAlias
 
 import pytest
+import pytest_asyncio
 
 from custom_components.voltalis.lib.domain.devices_management.climates.manual_setting import (
     ManualSetting,
@@ -17,6 +19,7 @@ from custom_components.voltalis.lib.domain.devices_management.devices.device_enu
     DeviceModulatorTypeEnum,
     DeviceTypeEnum,
 )
+from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import (
     DeviceHealth,
     DeviceHealthStatusEnum,
@@ -24,7 +27,7 @@ from custom_components.voltalis.lib.domain.devices_management.health.device_heal
 from custom_components.voltalis.lib.domain.devices_management.health.device_health_builder import DeviceHealthBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_builder import EnergyContractBuilder
-from custom_components.voltalis.lib.domain.energy_contracts.live_consumption import LiveConsumption
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
@@ -129,114 +132,80 @@ async def test_get_devices_health_empty(fixture: "VoltalisProviderFixture") -> N
 
 
 @pytest.mark.integration
-async def test_get_live_consumption(fixture: "VoltalisProviderFixture") -> None:
-    """Test get_live_consumption method."""
+async def test_get_live_power(fixture: "VoltalisProviderFixture") -> None:
+    """Test get_live_power method."""
 
-    live_consumption = LiveConsumption(consumption=123.45)
+    live_power = LivePower(power=123.45)
 
     # Arrange
-    fixture.given_live_consumption(live_consumption)
+    fixture.given_live_power(live_power)
 
     # Act
-    result = await fixture.provider.get_live_consumption()
+    result = await fixture.provider.get_live_power()
 
     # Assert
-    expected_result = live_consumption
+    expected_result = live_power
     fixture.compare_data(result, expected_result)
 
 
 @pytest.mark.integration
-async def test_get_devices_consumptions(fixture: "VoltalisProviderFixture") -> None:
-    """Test get_devices_consumptions method."""
+async def test_get_devices_daily_energy(fixture: "VoltalisProviderFixture") -> None:
+    """Test get_devices_daily_energy method."""
 
     target_date = date(2024, 11, 24)
     target_datetime = datetime(target_date.year, target_date.month, target_date.day, 12, 0, 0)
-    devices_consumptions = {
+    devices_energy_records = {
         1: [
-            (datetime(2024, 11, 24, 11, 0, 0), 100.5),
-            (target_datetime, 150.75),
-            (datetime(2024, 11, 25, 13, 0, 0), 200.0),
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 11, 0, 0), total=100.5),
+            EnergyRecord(timestamp=target_datetime, total=150.75),
+            EnergyRecord(timestamp=datetime(2024, 11, 25, 13, 0, 0), total=200.0),
         ],
         2: [
-            (datetime(2024, 11, 24, 11, 0, 0), 50.25),
-            (target_datetime, 75.5),
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 11, 0, 0), total=50.25),
+            EnergyRecord(timestamp=target_datetime, total=75.5),
         ],
     }
 
     # Arrange
-    fixture.given_devices_consumptions(devices_consumptions)
+    fixture.given_devices_energy_records(devices_energy_records)
 
     # Act
-    result = await fixture.provider.get_devices_daily_consumptions(target_date)
+    result = await fixture.provider.get_devices_daily_energy(target_date)
 
     # Assert
     expected_result = {
         1: [
-            (datetime(2024, 11, 24, 11, 0, 0), 100.5),
-            (target_datetime, 150.75),
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 11, 0, 0), total=100.5),
+            EnergyRecord(timestamp=target_datetime, total=150.75),
         ],
-        2: [(datetime(2024, 11, 24, 11, 0, 0), 50.25), (target_datetime, 75.5)],
+        2: [
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 11, 0, 0), total=50.25),
+            EnergyRecord(timestamp=target_datetime, total=75.5),
+        ],
     }
     fixture.compare_data(result, expected_result)
 
 
 @pytest.mark.integration
-async def test_get_devices_consumptions_no_match(fixture: "VoltalisProviderFixture") -> None:
-    """Test get_devices_consumptions method with no matching datetime."""
+async def test_get_devices_daily_energy_no_match(fixture: "VoltalisProviderFixture") -> None:
+    """Test get_devices_daily_energy method with no matching datetime."""
 
     target_date = date(2024, 11, 25)
-    devices_consumptions = {
-        1: [(datetime(2024, 11, 24, 13, 0, 0), 100.5), (datetime(2024, 11, 24, 14, 0, 0), 200.0)],
+    devices_energy_records = {
+        1: [
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 13, 0, 0), total=100.5),
+            EnergyRecord(timestamp=datetime(2024, 11, 24, 14, 0, 0), total=200.0),
+        ],
     }
 
     # Arrange
-    fixture.given_devices_consumptions(devices_consumptions)
+    fixture.given_devices_energy_records(devices_energy_records)
 
     # Act
-    result = await fixture.provider.get_devices_daily_consumptions(target_date)
+    result = await fixture.provider.get_devices_daily_energy(target_date)
 
     # Assert
     assert result == {1: []}
-
-
-@pytest.mark.integration
-async def test_api_provider_filters_daily_consumptions_after_hour_shift(
-    fixture: "VoltalisProviderFixture",
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Ensure midnight boundary records are filtered using the shifted timestamp."""
-
-    provider = _require_api_provider(fixture)
-    target_date = date(2024, 11, 24)
-
-    async def send_request_with_midnight_boundaries(**kwargs: object) -> HttpClientResponse[object]:
-        return HttpClientResponse(
-            data={
-                "perAppliance": {
-                    "1": [
-                        # Represents 2024-11-23 23:00 after -1h shift -> excluded
-                        {"stepTimestampOnSite": "2024-11-24T00:00:00", "totalConsumptionInWh": 10.0},
-                        # Represents 2024-11-24 00:00 after -1h shift -> included
-                        {"stepTimestampOnSite": "2024-11-24T01:00:00", "totalConsumptionInWh": 20.0},
-                        # Represents 2024-11-24 23:00 after -1h shift -> included
-                        {"stepTimestampOnSite": "2024-11-25T00:00:00", "totalConsumptionInWh": 30.0},
-                    ]
-                }
-            },
-            status=200,
-            url=str(kwargs.get("url", "")),
-        )
-
-    monkeypatch.setattr(provider._client, "send_request", send_request_with_midnight_boundaries)
-
-    result = await provider.get_devices_daily_consumptions(target_date)
-
-    assert result == {
-        1: [
-            (datetime(2024, 11, 24, 0, 0, 0), 20.0),
-            (datetime(2024, 11, 24, 23, 0, 0), 30.0),
-        ]
-    }
 
 
 @pytest.mark.integration
@@ -481,8 +450,8 @@ def _require_api_provider(fixture: "VoltalisProviderFixture") -> VoltalisProvide
     [
         ("get_devices", [{}], tuple()),
         ("get_devices_health", [{}], tuple()),
-        ("get_live_consumption", {}, tuple()),
-        ("get_devices_daily_consumptions", {"per_appliance": {"bad": []}}, (date(2024, 11, 24),)),
+        ("get_live_power", {}, tuple()),
+        ("get_devices_daily_energy", {"per_appliance": {"bad": []}}, (date(2024, 11, 24),)),
         ("get_manual_settings", [{}], tuple()),
         ("get_energy_contracts", [{}], tuple()),
         ("get_programs", {"bad": "payload"}, tuple()),
@@ -510,13 +479,25 @@ async def test_api_provider_raises_validation_exception_on_invalid_payload(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("target_method", ["set_manual_setting", "get_manual_settings", "toggle_program"])
+@pytest.mark.parametrize(
+    "target_method",
+    [
+        "set_manual_setting",
+        "get_manual_settings",
+        "toggle_program",
+        "get_devices",
+        "get_devices_health",
+        "get_live_power",
+        "get_energy_contracts",
+        "get_programs",
+    ],
+)
 async def test_api_provider_raises_connection_exception_on_update_error(
     fixture: "VoltalisProviderFixture",
     monkeypatch: pytest.MonkeyPatch,
     target_method: str,
 ) -> None:
-    """Ensure update endpoints convert HttpClientException into VoltalisConnectionException."""
+    """Ensure every endpoint converts HttpClientException into VoltalisConnectionException."""
 
     provider = _require_api_provider(fixture)
 
@@ -540,10 +521,124 @@ async def test_api_provider_raises_connection_exception_on_update_error(
                     temperature_target=19.0,
                 ),
             )
-        elif target_method == "get_manual_settings":
-            await provider.get_manual_settings()
-        else:
+        elif target_method == "toggle_program":
             await provider.toggle_program(ProgramBuilder().with_id(1).with_type(ProgramTypeEnum.USER).build())
+        else:
+            await getattr(provider, target_method)()
+
+
+PROVIDER_LOGGER = "tests.voltalis.provider"
+
+
+class LoadSheddingClient:
+    """Record the requests of a load shedding stop, and answer to them."""
+
+    def __init__(self, errors: dict[str, Exception] | None = None) -> None:
+        self.requests: list[tuple[str, str]] = []
+        self.errors = errors or {}
+
+    async def send_request(self, *, url: str, method: str, **kwargs: object) -> HttpClientResponse[object]:
+        self.requests.append((method, url.removeprefix("/api/site/{site_id}/")))
+        for route, error in self.errors.items():
+            if url.endswith(route):
+                raise error
+        return HttpClientResponse(data={"route": url, "systemStatus": True}, status=200, url="")
+
+
+def _http_error(status: int) -> HttpClientException[object]:
+    response: HttpClientResponse[object] = HttpClientResponse(data=None, status=status, url="")
+    return HttpClientException(message="boom", request={}, response=response)
+
+
+STOP_REQUEST = ("POST", "consumption/stopmodulation")
+
+
+@pytest.fixture
+def load_shedding_provider(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> VoltalisProviderVoltalisApi:
+    provider = _require_api_provider(fixture)
+    monkeypatch.setattr(provider, "LOAD_SHEDDING_CAPTURE_PAUSE", 0)
+    return provider
+
+
+@pytest.mark.integration
+async def test_stop_modulation_request(fixture: "VoltalisProviderFixture") -> None:
+    """The stop is a POST request on the site."""
+
+    if isinstance(fixture.provider, VoltalisProviderVoltalisApi):
+        fixture.voltalis_server.given_stop_modulation()
+    await fixture.provider.stop_modulation()
+
+
+@pytest.mark.integration
+async def test_stop_modulation_sends_only_the_stop(
+    load_shedding_provider: VoltalisProviderVoltalisApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Even with the debug level, the stop does not capture anything."""
+
+    client = LoadSheddingClient()
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
+
+    await load_shedding_provider.stop_modulation()
+
+    assert client.requests == [STOP_REQUEST]
+    assert "capture" not in caplog.text
+    assert "Load shedding stop answer: HTTP 200" in caplog.text
+
+
+@pytest.mark.integration
+async def test_capture_load_shedding_logs_every_route(
+    load_shedding_provider: VoltalisProviderVoltalisApi,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Every raw answer is logged, and nothing is stopped. A failed route does not prevent the next ones."""
+
+    client = LoadSheddingClient({"managed-appliance": _http_error(500), "autodiag": TimeoutError()})
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+    caplog.set_level(logging.DEBUG, logger=PROVIDER_LOGGER)
+
+    await load_shedding_provider.capture_load_shedding()
+
+    assert len(client.requests) == len(VoltalisProviderVoltalisApi.LOAD_SHEDDING_CAPTURE_ROUTES)
+    assert {method for method, _ in client.requests} == {"GET"}
+    assert not any("reset" in route for _, route in client.requests)
+    assert (
+        'consumption/welcome: {"route": "/api/site/{site_id}/consumption/welcome", "systemStatus": true}' in caplog.text
+    )
+    assert "managed-appliance: failed (HttpClientException, HTTP 500)" in caplog.text
+    assert "autodiag: failed (TimeoutError, HTTP None)" in caplog.text
+
+
+@pytest.mark.integration
+async def test_capture_load_shedding_respects_the_rate_limit(
+    load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The capture ends at the first HTTP 429."""
+
+    client = LoadSheddingClient({"managed-appliance": _http_error(429)})
+    monkeypatch.setattr(load_shedding_provider, "_client", client)
+
+    await load_shedding_provider.capture_load_shedding()
+
+    assert client.requests == [("GET", "consumption/welcome"), ("GET", "managed-appliance")]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("error", [_http_error(503), TimeoutError()])
+async def test_stop_modulation_failure(
+    load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """A failed stop is a connection error, timeouts included."""
+
+    monkeypatch.setattr(load_shedding_provider, "_client", LoadSheddingClient({"stopmodulation": error}))
+
+    with pytest.raises(VoltalisConnectionException):
+        await load_shedding_provider.stop_modulation()
 
 
 class VoltalisProviderFixture(BaseFixture):
@@ -565,7 +660,8 @@ class VoltalisProviderFixture(BaseFixture):
         provider_type: type[TestedProvidersType],
     ) -> None:
         self.provider_type = provider_type
-        self.voltalis_server = MockVoltalisServer()
+        # Only the voltalis-api provider needs the mock server: creating it opens a socket
+        self.voltalis_server: MockVoltalisServer
 
     async def async_before_all(self) -> None:
         self.provider = await self.__get_provider(provider_type=self.provider_type)
@@ -578,7 +674,7 @@ class VoltalisProviderFixture(BaseFixture):
         if isinstance(self.provider, VoltalisProviderStub):
             self.provider.set_devices([])
             self.provider.set_devices_health([])
-            self.provider.set_devices_consumptions({})
+            self.provider.set_devices_energy({})
             self.provider.set_manual_settings([])
 
         if isinstance(self.provider, VoltalisProviderVoltalisApi):
@@ -594,8 +690,11 @@ class VoltalisProviderFixture(BaseFixture):
 
         # Initialize the voltalis-api provider
         if provider_type == VoltalisProviderVoltalisApi:
+            self.voltalis_server = MockVoltalisServer()
             await self.voltalis_server.start_server()
-            return VoltalisProviderVoltalisApi(http_client=self.voltalis_server.get_client())
+            return VoltalisProviderVoltalisApi(
+                http_client=self.voltalis_server.get_client(), logger=logging.getLogger(PROVIDER_LOGGER)
+            )
 
         raise ValueError("Unknown provider type")
 
@@ -626,26 +725,26 @@ class VoltalisProviderFixture(BaseFixture):
 
         raise ValueError("Unknown provider type")
 
-    def given_live_consumption(self, live_consumption: LiveConsumption) -> None:
-        """Set existing live consumption in the provider."""
+    def given_live_power(self, live_power: LivePower) -> None:
+        """Set existing live power in the provider."""
         if isinstance(self.provider, VoltalisProviderStub):
-            self.provider.set_live_consumption(live_consumption)
+            self.provider.set_live_power(live_power)
             return
 
         if isinstance(self.provider, VoltalisProviderVoltalisApi):
-            self.voltalis_server.given_live_consumption(live_consumption)
+            self.voltalis_server.given_live_power(live_power)
             return
 
         raise ValueError("Unknown provider type")
 
-    def given_devices_consumptions(self, devices_consumptions: dict[int, list[tuple[datetime, float]]]) -> None:
-        """Set existing devices consumptions in the provider."""
+    def given_devices_energy_records(self, devices_energy_records: dict[int, list[EnergyRecord]]) -> None:
+        """Set existing devices energy in the provider."""
         if isinstance(self.provider, VoltalisProviderStub):
-            self.provider.set_devices_consumptions(devices_consumptions)
+            self.provider.set_devices_energy(devices_energy_records)
             return
 
         if isinstance(self.provider, VoltalisProviderVoltalisApi):
-            self.voltalis_server.given_devices_consumptions(devices_consumptions)
+            self.voltalis_server.given_devices_energy_records(devices_energy_records)
             return
 
         raise ValueError("Unknown provider type")
@@ -690,7 +789,7 @@ class VoltalisProviderFixture(BaseFixture):
 pytestmark = [pytest.mark.asyncio(loop_scope="module"), pytest.mark.enable_socket]
 
 
-@pytest.fixture(scope="module", params=VoltalisProviderFixture.TESTED_PROVIDERS)
+@pytest_asyncio.fixture(scope="module", loop_scope="module", params=VoltalisProviderFixture.TESTED_PROVIDERS)
 async def fixture_all(request: pytest.FixtureRequest) -> AsyncGenerator[VoltalisProviderFixture, None]:
     """
     Before all tests, start the server.

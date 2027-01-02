@@ -1,6 +1,6 @@
 from typing import Any
 
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
@@ -26,17 +26,19 @@ class VoltalisEnergyContractEntity(VoltalisBaseEntity):
 
         self._energy_contract = energy_contract
 
-        unique_id = str(energy_contract.subscriber_id)
-
         # Unique id for Home Assistant
-        self._attr_unique_id = f"{unique_id}_{self._unique_id_suffix}"
-        contract_model = self.__get_energy_contract_model()
+        unique_id = f"{entry.runtime_data.site_id}"
+        self._attr_unique_id = f"{unique_id}_{self._attr_translation_key}"
 
+        contract_model = self.__get_energy_contract_model()
         self._attr_device_info: DeviceInfo = DeviceInfo(  # pyright: ignore[reportIncompatibleVariableOverride]
-            identifiers={(DOMAIN, unique_id)},
+            identifiers={(DOMAIN, f"{unique_id}_energy_contract")},
             name=contract_model,
             manufacturer=energy_contract.company_name,
             model=contract_model,
+            model_id=str(energy_contract.subscriber_id),
+            configuration_url=f"https://myvoltalis.com/contract?mode=edit&contractId={energy_contract.id}",
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     @property

@@ -7,5 +7,5 @@ class DateProvider(ABC):
 
     @abstractmethod
     def get_now(self, tz: tzinfo | None = None) -> datetime:
-        """Get the current date and time."""
+        """Get the current date and time: in the given time zone, or as a naive local time without one."""
         ...

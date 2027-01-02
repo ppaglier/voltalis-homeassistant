@@ -1,6 +1,6 @@
 import time
 from collections.abc import Generator
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from typing import TypeAlias
 
 import pytest
@@ -63,18 +63,26 @@ def test_get_now_with_timezone(fixture: "DateProviderFixture") -> None:
     assert (expected_result - result).total_seconds() < 1
 
 
-@pytest.mark.unit
-def test_date_provider_real_with_default_timezone() -> None:
-    """Test DateProviderReal returns naive local time in configured default timezone."""
+@pytest.mark.integration
+def test_get_now_in_the_local_time_zone(fixture: "DateProviderFixture") -> None:
+    """Test get now without timezone returns the naive time of the local time zone, not of the system one."""
 
-    tz = timezone(timedelta(hours=2))
-    provider = DateProviderReal(default_tz=tz)
+    # Arrange
+    time_zone = timezone(timedelta(hours=14))
+    now = (
+        datetime(2021, 1, 1)
+        if fixture.provider_type == DateProviderStub
+        else datetime.now(time_zone).replace(tzinfo=None, microsecond=0)
+    )
+    fixture.given_time_zone(time_zone)
+    fixture.given_now(now)
 
-    expected = datetime.now(tz).replace(tzinfo=None, microsecond=0)
-    result = provider.get_now()
+    # Act
+    result = fixture.provider.get_now()
 
+    # Assert
     assert result.tzinfo is None
-    assert abs((expected - result).total_seconds()) < 2
+    assert abs((now - result).total_seconds()) <= 1
 
 
 class DateProviderFixture(BaseFixture):
@@ -102,7 +110,7 @@ class DateProviderFixture(BaseFixture):
             self.provider.now = DateProviderStub.DEFAULT_NOW
 
         if isinstance(self.provider, DateProviderReal):
-            pass
+            self.provider = self.__get_provider(provider_type=self.provider_type)
 
     def __get_provider(self, *, provider_type: type[TestedProvidersType]) -> TestedProvidersType:
         """Get the provider depends on the provider type."""
@@ -113,7 +121,9 @@ class DateProviderFixture(BaseFixture):
 
         # Initialize the voltalis-api provider
         if provider_type == DateProviderReal:
-            return DateProviderReal()
+            system_time_zone = datetime.now().astimezone().tzinfo
+            assert system_time_zone is not None
+            return DateProviderReal(time_zone=system_time_zone)
 
         raise ValueError("Unknown provider type")
 
@@ -127,6 +137,17 @@ class DateProviderFixture(BaseFixture):
             return
 
         if isinstance(self.provider, DateProviderReal):
+            return
+
+        raise ValueError("Unknown provider type")
+
+    def given_time_zone(self, time_zone: tzinfo) -> None:
+        """Set the local time zone of the provider."""
+        if isinstance(self.provider, DateProviderStub):
+            return
+
+        if isinstance(self.provider, DateProviderReal):
+            self.provider = DateProviderReal(time_zone=time_zone)
             return
 
         raise ValueError("Unknown provider type")

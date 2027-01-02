@@ -1,6 +1,7 @@
 import asyncio
+import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import cast
 
 from pydantic import TypeAdapter, ValidationError
@@ -11,9 +12,10 @@ from custom_components.voltalis.lib.domain.devices_management.climates.manual_se
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
+from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealth
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
-from custom_components.voltalis.lib.domain.energy_contracts.live_consumption import LiveConsumption
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 from custom_components.voltalis.lib.domain.shared.exceptions import (
@@ -56,9 +58,27 @@ from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_su
 class VoltalisProviderVoltalisApi(VoltalisProvider):
     """Provider for Voltalis data access using the Voltalis API client."""
 
-    def __init__(self, *, http_client: HttpClient) -> None:
+    # Temporary (issue 97): routes logged at debug level by capture_load_shedding, to find which field tells that
+    # a load shedding is in progress. Never add programming/reset here: it is a GET, but
+    # its name says it resets the programming.
+    LOAD_SHEDDING_CAPTURE_ROUTES: tuple[tuple[str, dict[str, str] | None], ...] = (
+        ("/api/site/{site_id}/consumption/welcome", None),
+        ("/api/site/{site_id}/managed-appliance", None),
+        ("/api/site/{site_id}/consumption/realtime", {"mode": "TEN_SECONDS", "numPoints": "10"}),
+        ("/api/site/{site_id}/consumption/realtime", {"mode": "TEN_MINUTES", "numPoints": "10"}),
+        ("/api/site/{site_id}/manualsetting", None),
+        ("/api/site/{site_id}/programming/state", None),
+        ("/api/site/{site_id}/autodiag", None),
+        ("/api/site/{site_id}/energymanager", None),
+        ("/api/site/{site_id}/notification", None),
+    )
+    # In seconds. The requests are sent one by one, with a pause, to stay away from the Voltalis rate limit
+    LOAD_SHEDDING_CAPTURE_PAUSE = 1.0
+    LOAD_SHEDDING_CAPTURE_TIMEOUT = 60.0
+
+    def __init__(self, *, http_client: HttpClient, logger: logging.Logger) -> None:
         self._client = http_client
-        self.__logger = logging.getLogger(__name__)
+        self.__logger = logger
 
     async def get_devices(self) -> dict[int, Device]:
         response: HttpClientResponse[list[dict]]
@@ -68,13 +88,13 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 method="GET",
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get devices") from err
 
         parsed_devices: list[VoltalisDeviceDto]
         try:
             parsed_devices = TypeAdapter(list[VoltalisDeviceDto]).validate_python(response.data)
         except ValidationError as err:
-            self.__logger.error("Error parsing health: %s", err)
+            self.__logger.error("Error parsing devices: %s", err)
             raise VoltalisValidationException(*err.args) from err
 
         devices = {device.id: device.to_device() for device in parsed_devices}
@@ -89,7 +109,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 method="GET",
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get devices health") from err
 
         parsed_devices_health: list[VoltalisDeviceHealthDto]
         try:
@@ -104,7 +124,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
 
         return devices_health
 
-    async def get_live_consumption(self) -> LiveConsumption:
+    async def get_live_power(self) -> LivePower:
         response: HttpClientResponse[dict]
         try:
             response = await self._client.send_request(
@@ -113,7 +133,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 query_params={"mode": "TEN_MINUTES", "numPoints": "1"},
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get live power") from err
 
         parsed_realtime_consumption: VoltalisRealtimeConsumptionDto
         try:
@@ -122,14 +142,14 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
             self.__logger.error("Error parsing realtime consumption: %s", err)
             raise VoltalisValidationException(*err.args) from err
 
-        live_consumption = sum(
+        live_power = sum(
             consumption_record.total_consumption_in_wh
             for consumption_record in parsed_realtime_consumption.consumptions
         )
 
-        return LiveConsumption(consumption=live_consumption)
+        return LivePower(power=live_power)
 
-    async def get_devices_daily_consumptions(self, target_date: date) -> dict[int, list[tuple[datetime, float]]]:
+    async def get_devices_daily_energy(self, target_date: date) -> dict[int, list[EnergyRecord]]:
         # Fetch the data from the voltalis API
         target_date_str = target_date.isoformat()
 
@@ -140,7 +160,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 method="GET",
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get devices daily energy") from err
 
         parsed_consumption: VoltalisConsumptionDto
         try:
@@ -151,14 +171,14 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
 
         devices_consumptions = {
             device_id: [
-                (
-                    adjusted_timestamp,
-                    consumption_record.total_consumption_in_wh,
+                EnergyRecord(
+                    timestamp=consumption_record.step_timestamp_on_site,
+                    total=consumption_record.total_consumption_in_wh,
+                    peak=consumption_record.peak_hour_consumption_in_wh,
+                    off_peak=consumption_record.off_peak_hour_consumption_in_wh,
                 )
                 for consumption_record in device_consumptions
-                # We remove 1 hour because Voltalis returns the consumption for the previous hour
-                if (adjusted_timestamp := consumption_record.step_timestamp_on_site - timedelta(hours=1)).date()
-                == target_date
+                if consumption_record.step_timestamp_on_site.date() == target_date
             ]
             for device_id, device_consumptions in parsed_consumption.per_appliance.items()
         }
@@ -173,7 +193,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 method="GET",
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get manual settings") from err
 
         parsed_manual_settings: list[VoltalisManualSettingDto]
         try:
@@ -212,15 +232,19 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 body=payload,
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to set manual setting") from err
 
         self.__logger.info("Manual setting %s updated for appliance %s", manual_setting_id, setting.id_appliance)
 
     async def get_energy_contracts(self) -> dict[int, EnergyContract]:
-        response: HttpClientResponse[list[dict]] = await self._client.send_request(
-            url="/api/site/{site_id}/subscriber-contract",
-            method="GET",
-        )
+        response: HttpClientResponse[list[dict]]
+        try:
+            response = await self._client.send_request(
+                url="/api/site/{site_id}/subscriber-contract",
+                method="GET",
+            )
+        except HttpClientException as err:
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get energy contracts") from err
 
         parsed_contracts: list[VoltalisSubscriberContractDto]
         try:
@@ -250,7 +274,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 ),
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to get programs") from err
 
         parsed_quick_programs: list[VoltalisProgramDto]
         parsed_user_programs: list[VoltalisProgramDto]
@@ -290,6 +314,43 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                 body=payload,
             )
         except HttpClientException as err:
-            raise VoltalisConnectionException("Error connecting to Voltalis API") from err
+            raise VoltalisConnectionException("Error connecting to Voltalis API to toggle program") from err
 
         self.__logger.info("Program %s updated to %s", program.id, program.enabled)
+
+    async def stop_modulation(self) -> None:
+        response: HttpClientResponse[object]
+        try:
+            response = await self._client.send_request(
+                url="/api/site/{site_id}/consumption/stopmodulation",
+                method="POST",
+            )
+        except (HttpClientException, TimeoutError) as err:
+            raise VoltalisConnectionException("Error connecting to Voltalis API to stop the load shedding") from err
+
+        self.__logger.debug("Load shedding stop answer: HTTP %s %s", response.status, json.dumps(response.data))
+        self.__logger.info("Load shedding stopped")
+
+    async def capture_load_shedding(self) -> None:
+        # A failed request is logged too, and does not prevent the next ones
+        self.__logger.debug("Load shedding capture - start")
+        for route, query_params in self.LOAD_SHEDDING_CAPTURE_ROUTES:
+            name = f"{route} {query_params}" if query_params else route
+            try:
+                async with asyncio.timeout(self.LOAD_SHEDDING_CAPTURE_TIMEOUT):
+                    response: HttpClientResponse[object] = await self._client.send_request(
+                        url=route,
+                        method="GET",
+                        query_params=query_params,
+                    )
+                self.__logger.debug("Load shedding capture - %s: %s", name, json.dumps(response.data))
+            except Exception as err:
+                status = err.response.status if isinstance(err, HttpClientException) and err.response else None
+                self.__logger.debug(
+                    "Load shedding capture - %s: failed (%s, HTTP %s)", name, type(err).__name__, status
+                )
+                if status == 429:
+                    self.__logger.debug("Load shedding capture - interrupted by the Voltalis rate limit")
+                    break
+            await asyncio.sleep(self.LOAD_SHEDDING_CAPTURE_PAUSE)
+        self.__logger.debug("Load shedding capture - end")

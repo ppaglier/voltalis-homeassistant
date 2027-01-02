@@ -16,19 +16,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install Poetry
-        uses: snok/install-poetry@v1
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-          cache: 'poetry'
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install dependencies
-        run: |
-          poetry install
-          poetry run pip install pipdeptree
+        run: uv sync --locked
 
       - name: Dismiss alert if EXCLUSIVELY an HA sub-dependency
         env:
@@ -50,7 +42,7 @@ jobs:
           fi
 
           # Extract direct project dependencies
-          DIRECT_DEPS=$(poetry run pipdeptree --json-tree | jq -r '.[].package_name' | tr '[:upper:]' '[:lower:]')
+          DIRECT_DEPS=$(uvx pipdeptree --python .venv/bin/python --json-tree | jq -r '.[].package_name' | tr '[:upper:]' '[:lower:]')
 
           # Loop through each alert found
           echo "$ALERTS_JSON" | jq -c '.' | while read -r alert; do
@@ -72,7 +64,7 @@ jobs:
 
             # 2. Get ALL parent packages requiring this vulnerable package
             echo "🌳 Building reverse dependency tree for '$PKG_NAME'..."
-            PARENTS=$(poetry run pipdeptree -p "$PKG_NAME" --reverse --json-tree 2>/dev/null | jq -r '.. .package_name? // empty' | tr '[:upper:]' '[:lower:]' | sort -u | grep -v "^${PKG_LOWER}$" || true)
+            PARENTS=$(uvx pipdeptree --python .venv/bin/python -p "$PKG_NAME" --reverse --json-tree 2>/dev/null | jq -r '.. .package_name? // empty' | tr '[:upper:]' '[:lower:]' | sort -u | grep -v "^${PKG_LOWER}$" || true)
 
             if [ -z "$PARENTS" ]; then
               echo "⚠️ WARNING: No parent dependencies found for '$PKG_NAME' in pipdeptree."
@@ -88,7 +80,7 @@ jobs:
             IS_HA_ONLY=true
 
             for parent in $PARENTS; do
-              IS_PARENT_IN_HA=$(poetry run pipdeptree -p homeassistant --json-tree 2>/dev/null | jq -r '.. .package_name? // empty' | tr '[:upper:]' '[:lower:]' | grep -x "$parent" || true)
+              IS_PARENT_IN_HA=$(uvx pipdeptree --python .venv/bin/python -p homeassistant --json-tree 2>/dev/null | jq -r '.. .package_name? // empty' | tr '[:upper:]' '[:lower:]' | grep -x "$parent" || true)
               
               if [ -n "$IS_PARENT_IN_HA" ]; then
                 echo "  [✓] Parent '$parent' IS a Home Assistant sub-dependency."

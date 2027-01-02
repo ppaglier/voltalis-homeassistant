@@ -1,29 +1,39 @@
 """E2E tests for the Voltalis select platform."""
 
-import logging
 from collections.abc import AsyncGenerator
 
 import pytest
-from homeassistant.components.select import DOMAIN as SELECT_DOMAIN
 from homeassistant.components.select import SERVICE_SELECT_OPTION
+from homeassistant.components.select.const import DOMAIN as SELECT_DOMAIN
 from homeassistant.const import ATTR_OPTION
 from homeassistant.core import HomeAssistant
 
+from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+
+PRESET_ICONS = {
+    "comfort": "mdi:home-thermometer",
+    "eco": "mdi:leaf",
+    "away": "mdi:snowflake-alert",
+    "temperature": "mdi:thermometer",
+    "on": "mdi:flash-outline",
+    "none": "mdi:power",
+    "auto": "mdi:autorenew",
+}
 
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
     "entity_id,expected_state",
     [
-        ("select.heater_1_preset", DeviceCurrentPresetEnum.ECO.value),
-        ("select.heater_2_preset", DeviceCurrentPresetEnum.OFF.value),
+        ("select.heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ECO]),
+        ("select.heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
         ("select.water_heater_1_preset", "unknown"),
-        ("select.water_heater_2_preset", DeviceCurrentPresetEnum.OFF.value),
-        ("select.program", "internal_program-none"),
+        ("select.water_heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
+        ("select.voltalis_program", "internal_program-none"),
     ],
 )
 async def test_select_entity_setup(
@@ -43,11 +53,11 @@ async def test_select_entity_setup(
 @pytest.mark.parametrize(
     "entity_id,option_to_select",
     [
-        ("select.heater_1_preset", DeviceCurrentPresetEnum.COMFORT.value),
-        ("select.heater_2_preset", DeviceCurrentPresetEnum.ECO.value),
-        ("select.water_heater_1_preset", DeviceCurrentPresetEnum.OFF.value),
-        ("select.water_heater_2_preset", DeviceCurrentPresetEnum.ON.value),
-        ("select.program", "Morning Program"),
+        ("select.heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.COMFORT]),
+        ("select.heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ECO]),
+        ("select.water_heater_1_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.OFF]),
+        ("select.water_heater_2_preset", PRESET_TO_HA[DeviceCurrentPresetEnum.ON]),
+        ("select.voltalis_program", "Morning Program"),
     ],
 )
 async def test_select_device_preset_change_option(
@@ -66,6 +76,9 @@ async def test_select_device_preset_change_option(
     # Verify the option is still valid
     state = fixture.get_entity_state(entity_id)
     fixture.compare_data(state.state, option_to_select)
+    # The icon follows the new option (it is a cached property)
+    if entity_id.endswith("_preset"):
+        assert state.attributes["icon"] == PRESET_ICONS[option_to_select]
 
 
 @pytest.mark.e2e
@@ -95,7 +108,7 @@ async def test_select_program_option(
 ) -> None:
     """Test selecting a program option."""
 
-    entity_id = "select.program"
+    entity_id = "select.voltalis_program"
 
     # Select the program option
     await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: program_option})
@@ -113,52 +126,13 @@ async def test_select_program_option(
 async def test_select_program_available_options(fixture: HomeAssistantFixture) -> None:
     """Test that program select has the correct available options."""
 
-    entity_id = "select.program"
+    entity_id = "select.voltalis_program"
     select_entity = fixture.get_entity_state(entity_id)
 
     # Verify that options are available
     assert "options" in select_entity.attributes
     assert len(select_entity.attributes["options"]) >= 1
     assert "internal_program-none" in select_entity.attributes["options"]
-
-
-@pytest.mark.e2e
-async def test_select_program_multiple_enabled_warning_deduplicated(
-    fixture: HomeAssistantFixture,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test that multiple enabled programs warning is logged once until the enabled set changes."""
-
-    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
-    program_1 = (
-        ProgramBuilder().with_id(1).with_name("Morning").with_type(ProgramTypeEnum.USER).with_enabled(True).build()
-    )
-    program_2 = (
-        ProgramBuilder().with_id(2).with_name("Leave").with_type(ProgramTypeEnum.QUICK).with_enabled(True).build()
-    )
-
-    with caplog.at_level(logging.WARNING, logger="voltalis-home_assistant"):
-        caplog.clear()
-
-        # First report with two enabled programs -> logs once
-        coordinator.async_set_updated_data({1: program_1, 2: program_2})
-        await fixture.hass.async_block_till_done(True)
-        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
-
-        # Repeated update with same enabled set -> deduplicated
-        coordinator.async_set_updated_data({1: program_1, 2: program_2})
-        await fixture.hass.async_block_till_done(True)
-        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
-
-        # Back to a single enabled program -> resets deduplication state
-        coordinator.async_set_updated_data({1: program_1})
-        await fixture.hass.async_block_till_done(True)
-        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 1
-
-        # Multiple enabled programs again -> logs again
-        coordinator.async_set_updated_data({1: program_1, 2: program_2})
-        await fixture.hass.async_block_till_done(True)
-        assert sum("More than one program is enabled" in rec.message for rec in caplog.records) == 2
 
 
 @pytest.mark.e2e
@@ -219,7 +193,7 @@ async def test_select_device_preset_unavailable_when_device_removed(fixture: Hom
         "select.heater_2_preset",
         "select.water_heater_1_preset",
         "select.water_heater_2_preset",
-        "select.program",
+        "select.voltalis_program",
     ],
 )
 async def test_select_entity_has_icon(fixture: HomeAssistantFixture, entity_id: str) -> None:
@@ -228,6 +202,52 @@ async def test_select_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     select_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in select_entity.attributes or select_entity.attributes.get("icon") is None
+
+
+@pytest.mark.e2e
+async def test_select_program_options_follow_the_programs(fixture: HomeAssistantFixture) -> None:
+    """Regression: the cached options stayed the programs loaded at startup."""
+
+    entity_id = "select.voltalis_program"
+    assert "Evening Program" not in fixture.get_entity_state(entity_id).attributes["options"]
+
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").build(),
+            ProgramBuilder().with_id(2).with_name("Evening Program").build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    assert "Evening Program" in fixture.get_entity_state(entity_id).attributes["options"]
+
+
+@pytest.mark.e2e
+async def test_select_program_warns_once_when_several_programs_are_enabled(
+    fixture: HomeAssistantFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning is not repeated at every refresh, only when the enabled programs change."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    morning = ProgramBuilder().with_id(1).with_name("Morning Program").with_type(ProgramTypeEnum.USER)
+    away = ProgramBuilder().with_id(2).with_name("Away").with_type(ProgramTypeEnum.QUICK).with_enabled(True)
+
+    def get_warning_count() -> int:
+        return sum("More than one program is enabled" in record.getMessage() for record in caplog.records)
+
+    fixture.voltalis_server.given_programs([morning.with_enabled(True).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 1
+
+    # A single enabled program is the normal state
+    fixture.voltalis_server.given_programs([morning.with_enabled(False).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 1
+
+    fixture.voltalis_server.given_programs([morning.with_enabled(True).build(), away.build()])
+    await fixture.async_refresh_coordinator(coordinator)
+    assert get_warning_count() == 2
 
 
 # We can't use the module-level because of the hass fixture scope

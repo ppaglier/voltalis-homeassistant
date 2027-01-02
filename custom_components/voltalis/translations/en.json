@@ -13,6 +13,16 @@
           "password": "The password for your Voltalis account."
         }
       },
+      "site": {
+        "title": "Choose your site",
+        "description": "Your Voltalis account manages several sites. Choose the site to add. To add another site, add the integration again with the same account.",
+        "data": {
+          "site_id": "Site"
+        },
+        "data_description": {
+          "site_id": "The Voltalis site to add to Home Assistant."
+        }
+      },
       "reconfigure": {
         "title": "Reconfigure Voltalis",
         "description": "Update your Voltalis credentials.",
@@ -31,10 +41,12 @@
       "cannot_connect": "Failed to connect to Voltalis",
       "unknown": "Unexpected error occurred",
       "missing_fields": "All fields are required",
-      "invalid_input": "Invalid input data"
+      "invalid_input": "Invalid input data",
+      "no_sites": "No site found for this Voltalis account",
+      "site_not_found": "The site configured for this entry is no longer available on this Voltalis account"
     },
     "abort": {
-      "already_configured": "This account is already configured",
+      "already_configured": "All the sites of this account are already configured",
       "reconfigure_successful": "Configuration updated successfully"
     }
   },
@@ -67,8 +79,8 @@
   },
   "entity": {
     "sensor": {
-      "device_connected": {
-        "name": "Connection status",
+      "device_health_status": {
+        "name": "Health status",
         "state": {
           "ok": "Connected",
           "nok": "Disconnected",
@@ -77,26 +89,44 @@
           "comm_error": "Communication error"
         }
       },
-      "live_consumption": {
-        "name": "Live Consumption"
+      "system_live_power": {
+        "name": "Live power"
       },
-      "daily_consumption": {
-        "name": "Daily Consumption"
+      "system_energy_daily": {
+        "name": "Energy today (1 h delay)"
       },
-      "daily_consumption_peak": {
-        "name": "Daily Consumption (Peak)"
+      "system_energy_daily_peak": {
+        "name": "Energy today peak (1 h delay)"
       },
-      "daily_consumption_offpeak": {
-        "name": "Daily Consumption (Off-Peak)"
+      "system_energy_daily_off-peak": {
+        "name": "Energy today off-peak (1 h delay)"
       },
-      "device_daily_consumption": {
-        "name": "Daily Consumption"
+      "system_energy_cost": {
+        "name": "Energy cost"
       },
-      "device_daily_consumption_peak": {
-        "name": "Daily Consumption (Peak)"
+      "system_energy_cost_peak": {
+        "name": "Energy cost (Peak)"
       },
-      "device_daily_consumption_offpeak": {
-        "name": "Daily Consumption (Off-Peak)"
+      "system_energy_cost_off-peak": {
+        "name": "Energy cost (Off-Peak)"
+      },
+      "statistic_energy": {
+        "name": "Energy"
+      },
+      "statistic_energy_peak": {
+        "name": "Energy (Peak)"
+      },
+      "statistic_energy_off-peak": {
+        "name": "Energy (Off-Peak)"
+      },
+      "device_energy_daily": {
+        "name": "Energy today (1 h delay)"
+      },
+      "device_energy_daily_peak": {
+        "name": "Energy today peak (1 h delay)"
+      },
+      "device_energy_daily_off-peak": {
+        "name": "Energy today off-peak (1 h delay)"
       },
       "device_programming": {
         "name": "Programming",
@@ -121,22 +151,28 @@
       "energy_contract_subscribed_power": {
         "name": "Subscribed Power"
       },
-      "energy_contract_kwh_current_cost": {
-        "name": "kWh Current Cost"
+      "energy_contract_kwh_current_price": {
+        "name": "kWh current price"
       },
-      "energy_contract_kwh_off_peak_cost": {
-        "name": "kWh Off-Peak Cost"
+      "energy_contract_kwh_price": {
+        "name": "kWh price"
       },
-      "energy_contract_kwh_peak_cost": {
-        "name": "kWh Peak Cost"
+      "energy_contract_kwh_off-peak_price": {
+        "name": "kWh Off-Peak price"
       },
-      "energy_contract_current_mode": {
-        "name": "Energy Contract Current Mode",
+      "energy_contract_kwh_peak_price": {
+        "name": "kWh Peak price"
+      },
+      "energy_contract_current_tariff": {
+        "name": "Current tariff",
         "state": {
           "base": "Base",
           "peak": "Peak",
-          "offpeak": "Off-Peak"
+          "off-peak": "Off-Peak"
         }
+      },
+      "system_stop_load_shedding_available_at": {
+        "name": "Load shedding pause available from"
       }
     },
     "select": {
@@ -152,7 +188,7 @@
           "auto": "Auto"
         }
       },
-      "program_select": {
+      "system_program": {
         "name": "Program",
         "state": {
           "internal_program-none": "No Program",
@@ -176,6 +212,28 @@
           "auto": "Auto"
         }
       }
+    },
+    "button": {
+      "system_capture_load_shedding": {
+        "name": "Record load shedding data"
+      },
+      "system_stop_load_shedding": {
+        "name": "Pause load shedding (6 h)"
+      }
+    }
+  },
+  "exceptions": {
+    "statistics_backfill_title": {
+      "message": "Voltalis statistics synchronization"
+    },
+    "statistics_backfill": {
+      "message": "Voltalis is retrieving historical statistics in the background, for up to one year. This notification will be removed when synchronization is complete."
+    },
+    "stop_load_shedding_too_early": {
+      "message": "The load shedding was already paused recently. You can pause it again from {available_at}."
+    },
+    "stop_load_shedding_failed": {
+      "message": "Voltalis did not pause the load shedding. You can try again from {available_at}."
     }
   },
   "services": {
@@ -193,7 +251,7 @@
         },
         "duration_hours": {
           "name": "Duration (hours)",
-          "description": "How long to stay in manual mode (in hours). Default is unlimited (until further notice)."
+          "description": "How long to stay in manual mode (in hours, fractions allowed, e.g. 1.5 for 1 h 30). Default is unlimited (until further notice)."
         }
       }
     },
@@ -211,7 +269,7 @@
         },
         "duration_hours": {
           "name": "Duration (hours)",
-          "description": "How long to boost heating (in hours). Default is 2 hours."
+          "description": "How long to boost heating (in hours, fractions allowed, e.g. 0.5 for 30 min). Default is 2 hours."
         }
       }
     }

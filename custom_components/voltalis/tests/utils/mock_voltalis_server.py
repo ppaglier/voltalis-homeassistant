@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any, Callable
 
 from aiohttp import ClientSession
@@ -10,9 +10,10 @@ from custom_components.voltalis.lib.domain.devices_management.climates.manual_se
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device import Device
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
+from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
 from custom_components.voltalis.lib.domain.devices_management.health.device_health import DeviceHealth
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
-from custom_components.voltalis.lib.domain.energy_contracts.live_consumption import LiveConsumption
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClient
@@ -70,7 +71,7 @@ class MockVoltalisServer:
         self.__voltalis_api.stop_server()
         await self.__client_session.close()
 
-    def get_client(self) -> HttpClient:
+    def get_client(self, *, logger: logging.Logger | None = None) -> HttpClient:
         """Returns the HTTP client of the mocked server"""
 
         if not self.__voltalis_api.is_server_running():
@@ -79,6 +80,7 @@ class MockVoltalisServer:
         return VoltalisClientAiohttp(
             session=self.__client_session,
             base_url=self.__voltalis_api.get_full_url(),
+            logger=logger or self.__logger,
         )
 
     # --------------------------
@@ -91,8 +93,8 @@ class MockVoltalisServer:
         return {
             "devices": self.__voltalis_provider._devices,
             "devices_health": self.__voltalis_provider._devices_health,
-            "live_consumption": self.__voltalis_provider._live_consumption,
-            "devices_consumptions": self.__voltalis_provider._devices_consumptions,
+            "live_power": self.__voltalis_provider._live_power,
+            "devices_energy_records": self.__voltalis_provider._devices_energy,
             "manual_settings": self.__voltalis_provider._manual_settings,
             "energy_contracts": self.__voltalis_provider._energy_contracts,
             "programs": self.__voltalis_provider._programs,
@@ -108,8 +110,8 @@ class MockVoltalisServer:
             del self.__voltalis_provider._devices[device_id]
         if device_id in self.__voltalis_provider._devices_health:
             del self.__voltalis_provider._devices_health[device_id]
-        if device_id in self.__voltalis_provider._devices_consumptions:
-            del self.__voltalis_provider._devices_consumptions[device_id]
+        if device_id in self.__voltalis_provider._devices_energy:
+            del self.__voltalis_provider._devices_energy[device_id]
         if device_id in self.__voltalis_provider._manual_settings:
             del self.__voltalis_provider._manual_settings[device_id]
 
@@ -130,7 +132,34 @@ class MockVoltalisServer:
 
         self.__voltalis_api.reset_request_handlers()
 
-    def given_login_ok(self) -> None:
+    def get_requested_site_ids(self) -> set[str]:
+        """Get the site ids of the /api/site/{site_id}/... requests received since the last reset."""
+
+        return {
+            path.split("/")[3]
+            for path in self.__voltalis_api.get_requested_paths()
+            if path.startswith("/api/site/") and len(path.split("/")) > 3
+        }
+
+    def get_requested_paths(self) -> list[str]:
+        """Get the paths of the requests received since the last reset, in order."""
+
+        return self.__voltalis_api.get_requested_paths()
+
+    def given_account_payload(self, data: dict) -> None:
+        """Replace the answer of /api/account/me, for example with an invalid payload. Call after given_login_ok."""
+
+        self.__voltalis_api.set_request_handler(
+            url="/api/account/me",
+            method="GET",
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data=data),
+            ),
+        )
+
+    def given_login_ok(self, *, other_site_ids: list[str] | None = None) -> None:
+        """Configure a successful login. The account default site is "1", other sites can be added."""
+
         self.__voltalis_api.set_request_handler(
             url="/auth/login",
             method="POST",
@@ -148,7 +177,13 @@ class MockVoltalisServer:
             new_request_handler=MockHttpServer.RequestHandler(
                 handle=lambda body, config: MockHttpServer.StubResponse(
                     status_code=200,
-                    data={"defaultSite": {"id": "1"}},
+                    data={
+                        "defaultSite": {"id": "1", "address": "1 rue de test", "city": "Paris"},
+                        "otherSites": [
+                            {"id": site_id, "address": "1 rue de test", "city": "Paris"}
+                            for site_id in other_site_ids or []
+                        ],
+                    },
                 ),
             ),
         )
@@ -249,22 +284,22 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_live_consumption(self, consumption: LiveConsumption) -> None:
-        self.__voltalis_provider.set_live_consumption(consumption)
+    def given_live_power(self, consumption: LivePower) -> None:
+        self.__voltalis_provider.set_live_power(consumption)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
-            live_consumption = await self.__voltalis_provider.get_live_consumption()
-            voltalis_live_consumption = VoltalisRealtimeConsumptionDto(
+            live_power = await self.__voltalis_provider.get_live_power()
+            voltalis_live_power = VoltalisRealtimeConsumptionDto(
                 consumptions=[
                     VoltalisRealtimeConsumptionDtoConsumption(
-                        total_consumption_in_wh=live_consumption.consumption,
+                        total_consumption_in_wh=live_power.power,
                     ),
                 ]
             )
 
             return MockHttpServer.StubResponse(
                 status_code=200,
-                data=voltalis_live_consumption,
+                data=voltalis_live_power,
             )
 
         self.__voltalis_api.set_request_handler(
@@ -275,29 +310,31 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_devices_consumptions(self, devices_consumptions: dict[int, list[tuple[datetime, float]]]) -> None:
-        self.__voltalis_provider.set_devices_consumptions(devices_consumptions)
+    def given_devices_energy_records(self, devices_energy_records: dict[int, list[EnergyRecord]]) -> None:
+        self.__voltalis_provider.set_devices_energy(devices_energy_records)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
             target_date_str = date.fromisoformat(config["path_params"]["target_date_str"])
-            devices_consumptions = await self.__voltalis_provider.get_devices_daily_consumptions(target_date_str)
+            devices_energy_records = await self.__voltalis_provider.get_devices_daily_energy(target_date_str)
 
-            voltalis_devices_consumptions = VoltalisConsumptionDto(
+            voltalis_devices_energy_records = VoltalisConsumptionDto(
                 per_appliance={
                     device_id: [
                         VoltalisConsumptionDtoDevice(
-                            step_timestamp_on_site=date + timedelta(hours=1),
-                            total_consumption_in_wh=consumption,
+                            step_timestamp_on_site=record.timestamp,
+                            total_consumption_in_wh=record.total,
+                            peak_hour_consumption_in_wh=record.peak,
+                            off_peak_hour_consumption_in_wh=record.off_peak,
                         )
-                        for (date, consumption) in consumptions
+                        for record in records
                     ]
-                    for device_id, consumptions in devices_consumptions.items()
+                    for device_id, records in devices_energy_records.items()
                 }
             )
 
             return MockHttpServer.StubResponse(
                 status_code=200,
-                data=voltalis_devices_consumptions,
+                data=voltalis_devices_energy_records,
             )
 
         self.__voltalis_api.set_request_handler(
@@ -467,4 +504,18 @@ class MockVoltalisServer:
                 handle=put_handler_from_endpoint(quick_setting=True),
                 with_body=True,
             ),
+        )
+
+    def given_stop_modulation(self, *, status_code: int = 200) -> None:
+        """Set the answer to a load shedding stop."""
+
+        async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
+            if status_code == 200:
+                await self.__voltalis_provider.stop_modulation()
+            return MockHttpServer.StubResponse(status_code=status_code)
+
+        self.__voltalis_api.set_request_handler(
+            url="/api/site/{site_id}/consumption/stopmodulation",
+            method="POST",
+            new_request_handler=MockHttpServer.RequestHandler(handle=request_handler),
         )

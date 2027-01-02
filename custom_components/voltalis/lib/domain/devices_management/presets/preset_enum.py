@@ -1,16 +1,14 @@
 from enum import StrEnum
 
-from homeassistant.components.climate.const import PRESET_AWAY, PRESET_COMFORT, PRESET_ECO, PRESET_NONE
-
 
 class DeviceCurrentPresetEnum(StrEnum):
-    """Enum for device presets"""
+    """Presets offered for a device (converted to Home Assistant values in apps/home_assistant/converters.py)"""
 
-    COMFORT = PRESET_COMFORT
-    ECO = PRESET_ECO
-    AWAY = PRESET_AWAY
+    COMFORT = "comfort"
+    ECO = "eco"
+    AWAY = "away"
     TEMPERATURE = "temperature"
 
     ON = "on"
-    OFF = PRESET_NONE
+    OFF = "off"
     AUTO = "auto"

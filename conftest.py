@@ -7,6 +7,9 @@ from typing import Any
 import pytest
 import pytest_socket
 
+# The pytest-homeassistant plugin loads automatically and its hass fixture
+# enables custom integrations by default.
+
 
 @pytest.fixture(autouse=True)
 def configure_logging(caplog: pytest.LogCaptureFixture) -> Generator[None, None, None]:

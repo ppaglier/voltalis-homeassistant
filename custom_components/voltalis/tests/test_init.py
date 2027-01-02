@@ -3,10 +3,11 @@
 from collections.abc import AsyncGenerator
 
 import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
-from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.const import CONF_DEFAULT_TEMP, DOMAIN
 
 
 @pytest.mark.e2e
@@ -51,6 +52,36 @@ async def test_platforms_loaded(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
+async def test_setup_retries_when_voltalis_is_unreachable(fixture: HomeAssistantFixture) -> None:
+    """A connection error during setup must leave the entry in retry, not in error."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    fixture.voltalis_server.given_login_failure("cannot_connect")
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.e2e
+async def test_setup_starts_reauth_on_invalid_credentials(fixture: HomeAssistantFixture) -> None:
+    """Invalid credentials during setup must start the reauth flow."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    fixture.voltalis_server.given_login_failure("invalid_auth")
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert any(flow["context"].get("source") == SOURCE_REAUTH for flow in flows)
+
+
+@pytest.mark.e2e
 async def test_integration_unload(fixture: HomeAssistantFixture) -> None:
     """Test that the integration can be unloaded."""
 
@@ -68,26 +99,22 @@ async def test_integration_unload(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
-async def test_config_entry_update_listener(fixture: HomeAssistantFixture) -> None:
-    """Test that the config entry update listener works."""
+async def test_options_flow_reloads_the_entry(fixture: HomeAssistantFixture) -> None:
+    """Saving the options reloads the entry (OptionsFlowWithReload, there is no update listener)."""
 
-    # Get the config entry
-    entries = fixture.hass.config_entries.async_entries(DOMAIN)
-    assert len(entries) == 1
-    entry = entries[0]
+    entry = fixture.get_config_entry()
+    module_before = entry.runtime_data.voltalis_home_assistant_module
 
-    # Verify entry is loaded
-    assert entry.state.name == "LOADED"
+    options_result = await fixture.hass.config_entries.options.async_init(entry.entry_id)
+    await fixture.hass.config_entries.options.async_configure(
+        options_result["flow_id"], user_input={CONF_DEFAULT_TEMP: 19.5}
+    )
+    await fixture.hass.async_block_till_done()
 
-    # Update the entry options (this triggers the update listener)
-    fixture.hass.config_entries.async_update_entry(entry, options={"test_option": "test_value"})
-
-    # Trigger the update listener by reloading
-    result = await fixture.hass.config_entries.async_reload(entry.entry_id)
-    assert result is True
-
-    # Verify entry is still loaded after reload
-    assert entry.state.name == "LOADED"
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.options[CONF_DEFAULT_TEMP] == 19.5
+    # A new module is built at each setup
+    assert entry.runtime_data.voltalis_home_assistant_module is not module_before
 
 
 # We can't use the module-level because of the hass fixture scope

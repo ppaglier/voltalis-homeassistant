@@ -61,7 +61,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - Advanced service actions for quick boost and timed manual mode
 
 ### Sensors
-- **Energy Consumption**: Monitor cumulative energy consumption (in Wh)
+- **Energy Consumption**: Today's energy (in Wh), with a one-hour delay, plus energy and cost statistics for the Energy dashboard
 - **Connection Status**: Check if devices are online and connected
 - **Current Mode**: View the active operating mode (Comfort, Eco, Frost Protection, etc.)
 - **Programming Type**: See which programming is active (Manual, Default, User, Quick)
@@ -70,6 +70,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - **Device Preset Selector**: Quickly change individual device mode (Auto, Comfort, Eco, Frost Protection, Temperature, On, Off)
 - **Program Selector**: Select global programs that apply to all devices (No Program, Long Leave, Short Leave, Boost)
 - **Device Switch**: Turn devices on (in Comfort mode) or off
+- **Load Shedding Pause**: Stop a Voltalis load shedding for 6 hours, at most once every 12 hours
 
 ## Installation
 
@@ -79,7 +80,7 @@ Before installing this integration, you need:
 
 - A valid Voltalis account (the email and password you use to connect to the Voltalis mobile app or website)
 - At least one Voltalis device installed and configured in your home
-- Home Assistant 2026.11.0 or newer
+- Home Assistant 2026.12.3 or newer
 
 ### Installation via Home Assistant Marketplace (Recommended)
 
@@ -140,8 +141,23 @@ Before installing this integration, you need:
     - **Email address**: The email address associated with your Voltalis account
     - **Password**: Your Voltalis account password
   5. Click **Submit**
+  6. If your Voltalis account manages several sites, choose the site to add
 
   The integration will validate your credentials and automatically discover all your Voltalis devices.
+</details>
+
+### Multiple sites
+
+<details>
+  <summary>Click to see how to add several sites of the same account</summary>
+
+  A Voltalis account can manage several sites. Each site is added as a separate entry of the integration, named `email (site id)`, and its site-wide entities belong to a `Voltalis (site id)` device:
+
+  1. Add the integration a first time and choose a site
+  2. Add the integration again with the same account: only the sites not configured yet are offered
+  3. Repeat for each site
+
+  Entries created before multi-site support are linked to the default site of the account at their first start, and stay on that site afterwards. They are renamed `email (site id)` too, unless you changed their name.
 </details>
 
 ### Reconfiguration
@@ -200,7 +216,7 @@ The integration creates different entities depending on the device type and capa
 <details>
   <summary>Climate Entity (Heating Devices Only)</summary>
 
-  - **Entity ID**: `climate.<device_name>_climate`
+  - **Entity ID**: `climate.<device_name>` (e.g: `climate.bedroom` or `climate.towel_dryer`)
   - **Type**: Climate (Thermostat)
   - **HVAC Modes**:
     - `Off`: Turn off the device
@@ -222,7 +238,7 @@ The integration creates different entities depending on the device type and capa
 <details>
   <summary>Water Heater Entity (Water Heating Devices Only)</summary>
 
-  - **Entity ID**: `water_heater.<device_name>_water_heater`
+  - **Entity ID**: `water_heater.<device_name>` (e.g: `water_heater.water_heater`)
   - **Type**: Water Heater
   - **Operation Modes**:
     - `Off`: The water heater is turned off (no heating allowed)
@@ -239,63 +255,85 @@ The integration creates different entities depending on the device type and capa
 ### Sensors
 
 <details>
-  <summary>Energy Consumption Sensor</summary>
+  <summary>Daily Energy Sensor</summary>
 
-  - **Entity ID**: `sensor.<device_name>_device_daily_consumption`
+  - **Entity ID**: `sensor.<device_name>_daily_energy` (e.g: `sensor.bedroom_daily_energy`)
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **State Class**: Total Increasing
-  - **Description**: Shows the cumulative daily energy consumption of the device (in your Home Assistant timezone)
-  - **Update Frequency**: Every 1 hour (at `:05`)
-  - **Note**: For peak/off-peak contracts, dedicated `peak` and `off_peak` sensors are also created using half-open `[start, end)` time ranges so boundary readings are not double-counted.
+  - **Description**: Shows the device's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Always provided
 </details>
 
 <details>
-  <summary>Connection Status Sensor</summary>
+  <summary>Peak Daily Energy Sensor</summary>
 
-  - **Entity ID**: `sensor.<device_name>_device_connected`
-  - **Type**: Enum sensor
+  - **Entity ID**: `sensor.<device_name>_daily_energy_peak` (e.g: `sensor.bedroom_daily_energy_peak`)
+  - **Type**: Energy sensor
+  - **Unit**: Wh (Watt-hours)
+  - **Device Class**: Energy
+  - **Description**: Shows the device's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Provided for Peak/Off-Peak contracts
+</details>
+
+<details>
+  <summary>Off-Peak Daily Energy Sensor</summary>
+
+  - **Entity ID**: `sensor.<device_name>_daily_energy_off_peak` (e.g: `sensor.bedroom_daily_energy_off_peak`)
+  - **Type**: Energy sensor
+  - **Unit**: Wh (Watt-hours)
+  - **Device Class**: Energy
+  - **Description**: Shows the device's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Provided for Peak/Off-Peak contracts
+</details>
+
+<details>
+  <summary>Health Status Sensor</summary>
+
+  - **Entity ID**: `sensor.<device_name>_health_status` (e.g: `sensor.bedroom_health_status`)
+  - **Type**: Diagnostic enum sensor
   - **Device Class**: Enum
   - **States**: `Connected`, `Disconnected`, `Test in progress`
-  - **Description**: Indicates the connection status of the device
+  - **Description**: Indicates the device health status
+  - **Availability**: Created when health data is available
   - **Update Frequency**: Every 1 minute
 </details>
 
 <details>
   <summary>Current Mode Sensor</summary>
 
-  - **Entity ID**: `sensor.<device_name>_device_current_mode`
+  - **Entity ID**: `sensor.<device_name>_current_mode` (e.g: `sensor.bedroom_current_mode`)
   - **Type**: Enum sensor
   - **Device Class**: Enum
   - **States**: `Comfort`, `Eco`, `Frost Protection`, `Temperature`, `On`, `Off`
   - **Description**: Shows the current operating mode of the device
+  - **Availability**: Created when the device has a current mode
   - **Icon**: Changes dynamically based on the current mode
   - **Update Frequency**: Every 1 minute
 </details>
 
 <details>
-  <summary>Programming Sensor (Disabled by Default)</summary>
+  <summary>Programming Sensor</summary>
 
-  - **Entity ID**: `sensor.<device_name>_device_programming`
-  - **Type**: Enum sensor
+  - **Entity ID**: `sensor.<device_name>_programming` (e.g: `sensor.bedroom_programming`)
+  - **Type**: Diagnostic enum sensor
   - **Device Class**: Enum
   - **States**: `Manual`, `Default`, `User`, `Quick`
   - **Description**: Indicates which type of programming is currently active
   - **Icon**: Changes dynamically based on the programming type
+  - **Availability**: Created when the device has a programming type
   - **Update Frequency**: Every 1 minute
-  - **Note**: This sensor is disabled by default. Enable it in the entity settings if needed.
 </details>
 
-### Energy Contract Sensors
+### System Sensors
 
-The integration also provides sensors related to your energy contract:
+The site-wide sensors belong to the **Voltalis** device. If your Voltalis account manages several sites, this device is named `Voltalis (<site_id>)` and the entity IDs below start with `voltalis_<site_id>_` (e.g: `sensor.voltalis_1234_live_power`).
 
 <details>
-  <summary>Live Consumption Sensor</summary>
+  <summary>Live Power Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_live_consumption`
-  - **Type**: Power sensor
+  - **Entity ID**: `sensor.voltalis_live_power`
+  - **Type**: Power sensor with measurement state class
   - **Unit**: W (Watts)
   - **Device Class**: Power
   - **State Class**: Measurement
@@ -306,25 +344,55 @@ The integration also provides sensors related to your energy contract:
 </details>
 
 <details>
-  <summary>Daily Consumption Sensors</summary>
+  <summary>Daily Energy Sensor</summary>
 
-  - **Entity IDs**:
-    - `sensor.voltalis_energy_contract_daily_consumption` (total daily consumption across all devices and hours, including `Base` contracts)
-    - `sensor.voltalis_energy_contract_daily_consumption_peak` (peak/off-peak contracts only)
-    - `sensor.voltalis_energy_contract_daily_consumption_off_peak` (peak/off-peak contracts only)
+  - **Entity ID**: `sensor.voltalis_daily_energy`
   - **Type**: Energy sensor
   - **Unit**: Wh (Watt-hours)
   - **Device Class**: Energy
-  - **State Class**: Total Increasing
-  - **Description**: Aggregates daily energy consumption across all managed Voltalis devices using your Home Assistant timezone. Peak and off-peak ranges use half-open `[start, end)` boundaries.
-  - **Update Frequency**: Every 1 hour (at `:05`)
+  - **Description**: Shows the site's daily energy consumption, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Always provided
 </details>
+
+<details>
+  <summary>Peak Daily Energy Sensor</summary>
+
+  - **Entity ID**: `sensor.voltalis_daily_energy_peak`
+  - **Type**: Energy sensor
+  - **Unit**: Wh (Watt-hours)
+  - **Device Class**: Energy
+  - **Description**: Shows the site's daily energy consumption during peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Provided for Peak/Off-Peak contracts
+</details>
+
+<details>
+  <summary>Off-Peak Daily Energy Sensor</summary>
+
+  - **Entity ID**: `sensor.voltalis_daily_energy_off_peak`
+  - **Type**: Energy sensor
+  - **Unit**: Wh (Watt-hours)
+  - **Device Class**: Energy
+  - **Description**: Shows the site's daily energy consumption during off-peak hours, up to the last completed hour. **It is not real time**: it lags by about one hour, because Voltalis publishes the consumption of an hour once that hour has ended. Use the live power sensor for real time.
+  - **Availability**: Provided for Peak/Off-Peak contracts
+</details>
+
+<details>
+  <summary>Load Shedding Pause Available From Sensor</summary>
+
+  - **Entity ID**: `sensor.voltalis_load_shedding_pause_available_from`
+  - **Type**: Date and time sensor
+  - **Description**: Date from which the [load shedding pause button](#button-entities) can be used again. The button is available if this date is in the past, or if the state is "Unknown" (the button was never used).
+</details>
+
+### Energy Contract Sensors
+
+The integration also provides sensors related to your energy contract:
 
 <details>
   <summary>Subscribed Power Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_subscribed_power`
-  - **Type**: Sensor
+  - **Entity ID**: `sensor.<contract_name>_subscribed_power` (e.g: `sensor.my_contract_subscribed_power`)
+  - **Type**: Apparent power sensor
   - **Unit**: kVA (Kilovolt-ampere)
   - **Device Class**: Apparent Power
   - **Description**: Shows your subscribed power level from your energy contract
@@ -333,66 +401,75 @@ The integration also provides sensors related to your energy contract:
 </details>
 
 <details>
-  <summary>Energy Contract Current Mode Sensor</summary>
+  <summary>Current Tariff Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_current_mode`
-  - **Type**: Sensor
+  - **Entity ID**: `sensor.<contract_name>_current_tariff` (e.g: `sensor.my_contract_current_tariff`)
+  - **Type**: Enum sensor
   - **States**: `Base`, `Peak`, `Off-Peak`
   - **Description**: Indicates the current pricing period of your energy contract
   - **Icon**: Changes dynamically based on the current mode
     - Base: `mdi:sort-calendar-today`
     - Peak: `mdi:sort-calendar-descending`
     - Off-Peak: `mdi:sort-calendar-ascending`
+  - **Availability**: Provided for Peak/Off-Peak contracts
   - **Update Frequency**: Every 1 minute (automatically switches based on your contract's peak/off-peak hours)
 </details>
 
 <details>
-  <summary>kWh Current Cost Sensor</summary>
+  <summary>Base kWh Price Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_kwh_current_cost`
-  - **Type**: Monetary sensor
-  - **Unit**: € (Euro)
-  - **Device Class**: Monetary
-  - **Description**: Shows the current cost per kWh based on whether you're in peak or off-peak hours (or base rate)
+  - **Entity ID**: `sensor.<contract_name>_kwh_price` (e.g: `sensor.my_contract_kwh_price`)
+  - **Type**: Price sensor
+  - **Unit**: € (Euro) per kWh
+  - **Description**: Shows the kWh price for a Base contract
+  - **Availability**: Provided for Base contracts
+</details>
+
+<details>
+  <summary>Current kWh Price Sensor</summary>
+
+  - **Entity ID**: `sensor.<contract_name>_kwh_current_price` (e.g: `sensor.my_contract_kwh_current_price`)
+  - **Type**: Price sensor
+  - **Unit**: € (Euro) per kWh
+  - **Description**: Shows the current price per kWh based on the current tariff
   - **Icon**: Changes dynamically based on the current pricing mode
     - Base: `mdi:gauge`
     - Peak: `mdi:gauge-full`
     - Off-Peak: `mdi:gauge-low`
   - **Update Frequency**: Every 1 minute (updates automatically when switching between peak/off-peak)
+  - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
 <details>
-  <summary>kWh Peak Cost Sensor</summary>
+  <summary>Peak kWh Price Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_kwh_peak_cost`
-  - **Type**: Monetary sensor
-  - **Unit**: € (Euro)
-  - **Device Class**: Monetary
-  - **Description**: Shows the cost per kWh during peak hours
+  - **Entity ID**: `sensor.<contract_name>_kwh_peak_price` (e.g: `sensor.my_contract_kwh_peak_price`)
+  - **Type**: Price sensor
+  - **Unit**: € (Euro) per kWh
+  - **Description**: Shows the price per kWh during peak hours
   - **Icon**: `mdi:currency-eur`
   - **Update Frequency**: Updates when contract data changes
-  - **Note**: Only available for peak/off-peak contracts
+  - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
 <details>
-  <summary>kWh Off-Peak Cost Sensor</summary>
+  <summary>Off-Peak kWh Price Sensor</summary>
 
-  - **Entity ID**: `sensor.voltalis_energy_contract_kwh_off_peak_cost`
-  - **Type**: Monetary sensor
-  - **Unit**: € (Euro)
-  - **Device Class**: Monetary
-  - **Description**: Shows the cost per kWh during off-peak hours
+  - **Entity ID**: `sensor.<contract_name>_kwh_off_peak_price` (e.g: `sensor.my_contract_kwh_off_peak_price`)
+  - **Type**: Price sensor
+  - **Unit**: € (Euro) per kWh
+  - **Description**: Shows the price per kWh during off-peak hours
   - **Icon**: `mdi:currency-eur`
   - **Update Frequency**: Updates when contract data changes
-  - **Note**: Only available for peak/off-peak contracts
+  - **Availability**: Provided for Peak/Off-Peak contracts
 </details>
 
 ### Select Entities
 
 <details>
-  <summary>Device Preset Selector</summary>
+  <summary>Device Preset Select</summary>
 
-  - **Entity ID**: `select.<device_name>_device_preset`
+  - **Entity ID**: `select.<device_name>_preset` (e.g: `select.bedroom_preset`)
   - **Type**: Select
   - **Options**: Auto, On (if available), Comfort, Eco, Frost Protection, Temperature, Off
   - **Description**: Allows quick switching between different operating modes for an individual device
@@ -408,9 +485,9 @@ The integration also provides sensors related to your energy contract:
 </details>
 
 <details>
-  <summary>Program Selector</summary>
+  <summary>Program Select</summary>
 
-  - **Entity ID**: `select.voltalis_program_select`
+  - **Entity ID**: `select.voltalis_program` (`select.voltalis_<site_id>_program` if your account manages several sites)
   - **Type**: Select
   - **Description**: Allows you to select global programs that apply to all devices (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application)
   - **Icon**: `mdi:playlist-edit`
@@ -423,7 +500,7 @@ The integration also provides sensors related to your energy contract:
 <details>
   <summary>Device Switch</summary>
 
-  - **Entity ID**: `switch.<device_name>_device_switch`
+  - **Entity ID**: `switch.<device_name>_device_switch` (e.g: `switch.bedroom_device_switch`)
   - **Type**: Switch
   - **Description**: Simple on/off control for the device
   - **Features**:
@@ -436,6 +513,47 @@ The integration also provides sensors related to your energy contract:
     - Integration with voice assistants ("Turn on the bedroom heater")
   - **Update Frequency**: Every 1 minute
 </details>
+
+### Button Entities
+
+<details>
+  <summary>Load Shedding Pause Button</summary>
+
+  - **Entity ID**: `button.voltalis_pause_load_shedding_6_h`
+  - **Type**: Button
+  - **Description**: Stops the load shedding ("délestage" or "modulation") in progress on the whole site, like the "Annuler une modulation en cours" button of MyVoltalis
+  - **Pause duration: 6 hours.** According to the Voltalis user manual, your home is not modulated for the next 6 hours. Load shedding then resumes on its own.
+  - **Limit: once every 12 hours.** After a press, the button is greyed out ("Unavailable") for 12 hours, then enabled again on its own. An automation that presses it in the meantime does nothing. The `sensor.voltalis_load_shedding_pause_available_from` sensor gives the date of the next possible press. If Voltalis cannot be reached, you can try again after 5 minutes.
+  - **Why this limit**: load shedding is the purpose of the Voltalis service. Its [terms of use](https://voltalis.com/cgu) (in French) let you interrupt it at any time, but ask for a reasonable use, and an abusive use can lead to the termination of your contract. Do not automate this button to avoid every load shedding.
+  - **Note**: Voltalis does not tell whether a load shedding is in progress, so the button is also available when there is none.
+</details>
+
+<details>
+  <summary>Load Shedding Data Button</summary>
+
+  - **Entity ID**: `button.voltalis_record_load_shedding_data`
+  - **Type**: Button (diagnostic)
+  - **Description**: Writes the raw Voltalis data in the logs, to [help us detect load shedding](#help-us-detect-load-shedding). It does not stop the load shedding, and does not use the 12 hours of the pause button
+  - **Availability**: only exists when the [**Log Level**](#advanced-settings) option of the entry is `debug`
+</details>
+
+## Energy Dashboard
+
+The integration publishes hourly **statistics** for the Home Assistant Energy dashboard, including up to one year of history. They are statistics, not entities: look for them by name in the dashboard settings.
+
+| Statistic | Content |
+|---|---|
+| `Voltalis energy` (and `(peak)` / `(off-peak)`) | Energy of the whole home, per hour (Wh) |
+| `Voltalis energy cost` (and `(peak)` / `(off-peak)`) | Cost of that energy, per hour (€), at your contract's current prices |
+| `<device> energy` (and `(peak)` / `(off-peak)`) | Energy of each device, per hour (Wh) |
+
+To set it up, go to **Settings** → **Dashboards** → **Energy**:
+
+1. In **Electricity grid**, add a consumption source and choose `Voltalis energy`. On a Peak/Off-Peak contract, add `Voltalis energy (peak)` and `Voltalis energy (off-peak)` instead, as two sources.
+2. For the cost of each source, choose the option that uses an entity tracking the total costs, and pick the matching `Voltalis energy cost` statistic.
+3. In **Individual devices**, add the `<device> energy` statistics.
+
+Voltalis publishes each hour once it has ended, so the last hour shown is always the previous one. Hours missed while Home Assistant was stopped are added at the next update. The "Energy today (1 h delay)" sensors show the same data for the current day, with the same delay.
 
 ## Troubleshooting
 
@@ -478,6 +596,16 @@ logger:
   logs:
     custom_components.voltalis: debug
 ```
+
+### Help Us Detect Load Shedding
+
+The integration cannot tell yet when a load shedding is in progress. If you notice one, you can help us find out:
+
+1. Set the **Log Level** option of the integration to `debug` before the load shedding
+2. During the load shedding, press the **Record load shedding data** button, which appears with the `debug` level. The integration reads the raw Voltalis data, one request at a time, so the press takes 10 seconds or more. If you also want to pause the load shedding, do it **afterwards**
+3. Download the full logs and copy the lines that contain `Load shedding capture`
+4. Read them again before sharing them: they contain the names of your devices and internal Voltalis identifiers, but neither your password nor your access token
+5. Post them in [issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
 
 ## Removal
 
@@ -525,7 +653,7 @@ Set the device to manual mode with a specific preset or temperature for a define
 **Parameters:**
 - `preset_mode` (optional): The preset mode to apply (comfort, eco, frost_protection, none)
 - `temperature` (optional): Target temperature in Celsius. If set, the device will use temperature mode
-- `duration_hours` (optional): How long to stay in manual mode (in hours). If not specified, stays in manual mode until further notice
+- `duration_hours` (optional): How long to stay in manual mode (in hours, fractions allowed, e.g. `1.5` for 1 h 30). If not specified, stays in manual mode until further notice
 
 **Examples:**
 
@@ -577,7 +705,7 @@ Quickly boost heating for a short period. Useful for rapid heating before arrivi
 
 **Parameters:**
 - `temperature` (optional): Target temperature for boost mode. If not specified, uses comfort mode with increased temperature
-- `duration_hours` (optional): How long to boost heating (in hours). Default is 2 hours
+- `duration_hours` (optional): How long to boost heating (in hours, fractions allowed, e.g. `0.5` for 30 min). Default is 2 hours
 
 **Examples:**
 
@@ -689,6 +817,7 @@ Customize default temperatures for different operating modes:
   - Control the verbosity of logs in Home Assistant
   - Options: `debug`, `info`, `warning`, `error`, `critical`
   - Useful for troubleshooting issues or debugging
+  - Each entry (site) has its own level. A level set for `custom_components.voltalis` in Home Assistant (`logger` in `configuration.yaml`, or **Enable debug logging**) replaces it for every entry
 
 ### Example Use Cases
 

@@ -57,7 +57,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 - Actions de service avancées pour accélération rapide et mode manuel temporisé
 
 ### Capteurs
-- **Consommation énergétique** : Surveillez la consommation énergétique cumulée (en Wh)
+- **Consommation énergétique** : Énergie du jour (en Wh), avec une heure de retard, et statistiques d'énergie et de coût pour le tableau de bord Énergie
 - **État de connexion** : Vérifiez si les appareils sont en ligne et connectés
 - **Mode actuel** : Consultez le mode de fonctionnement actif (Confort, Économie, Protection antigel, etc.)
 - **Type de programmation** : Voir la programmation active (Manuel, Par défaut, Utilisateur, Rapide)
@@ -66,6 +66,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 - **Sélecteur de préset d'appareil** : Changez rapidement le mode d'un appareil individuel (Automatique, Confort, Économie, Protection antigel, Température, Activé, Arrêt)
 - **Sélecteur de programme** : Sélectionnez des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost)
 - **Interrupteur d'appareil** : Activez les appareils (en mode Confort) ou désactivez-les
+- **Suspension du délestage** : Arrêtez un délestage Voltalis pour 6 heures, au maximum une fois toutes les 12 heures
 
 ## Installation
 
@@ -75,7 +76,7 @@ Avant d'installer cette intégration, vous avez besoin de :
 
 - Un compte Voltalis valide (l'email et le mot de passe que vous utilisez pour vous connecter à l'application mobile ou au site web Voltalis)
 - Au moins un appareil Voltalis installé et configuré dans votre maison
-- Home Assistant 2026.11.0 ou plus récent
+- Home Assistant 2026.12.3 ou plus récent
 
 ### Installation via le Marketplace Home Assistant (Recommandé)
 
@@ -136,8 +137,23 @@ Avant d'installer cette intégration, vous avez besoin de :
     - **Adresse email** : L'adresse email associée à votre compte Voltalis
     - **Mot de passe** : Votre mot de passe de compte Voltalis
   5. Cliquez sur **Envoyer**
+  6. Si votre compte Voltalis gère plusieurs sites, choisissez le site à ajouter
 
   L'intégration validera vos identifiants et découvrira automatiquement tous vos appareils Voltalis.
+</details>
+
+### Plusieurs sites
+
+<details>
+  <summary>Cliquez pour voir comment ajouter plusieurs sites d'un même compte</summary>
+
+  Un compte Voltalis peut gérer plusieurs sites. Chaque site est ajouté comme une entrée distincte de l'intégration, nommée `email (id du site)`, et ses entités qui concernent tout le site appartiennent à un appareil `Voltalis (id du site)` :
+
+  1. Ajoutez l'intégration une première fois et choisissez un site
+  2. Ajoutez à nouveau l'intégration avec le même compte : seuls les sites pas encore configurés sont proposés
+  3. Recommencez pour chaque site
+
+  Les entrées créées avant la prise en charge de plusieurs sites sont liées au site par défaut du compte à leur premier démarrage, puis restent sur ce site. Elles sont aussi renommées `email (id du site)`, sauf si vous avez changé leur nom.
 </details>
 
 ### Reconfiguration
@@ -166,7 +182,7 @@ Avant d'installer cette intégration, vous avez besoin de :
   ### Étapes de configuration
 
   1. Accédez au thermostat physique de votre radiateur (sur le radiateur lui-même)
-  2. Réglez-le sur la température maximale que vous souhaitez autoriser (par exemple, 25°C ou 30°C)
+  2. Réglez-le sur la température maximale que vous souhaitez autoriser (ex: 25°C ou 30°C)
   3. Utilisez ensuite l'intégration Voltalis ou l'application MyVoltalis pour contrôler la température cible dans cette plage
 
   ### Guide visuel
@@ -196,7 +212,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Entité climatique (appareils de chauffage uniquement)</summary>
 
-  - **ID d'entité** : `climate.<device_name>_climate`
+  - **ID d'entité** : `climate.<device_name>` (ex: `climate.chambre` ou `climate.seche_serviette`)
   - **Type** : Climatisation (Thermostat)
   - **Modes HVAC** :
     - `Off` : Éteindre l'appareil
@@ -218,7 +234,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Entité de chauffe-eau (appareils de chauffage d'eau uniquement)</summary>
 
-  - **ID d'entité** : `water_heater.<device_name>_water_heater`
+  - **ID d'entité** : `water_heater.<device_name>` (ex: `water_heater.chauffe_eau`)
   - **Type** : Chauffe-eau
   - **Modes de fonctionnement** :
     - `Off` : Le chauffe-eau est éteint (aucun chauffage autorisé)
@@ -235,33 +251,54 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 ### Capteurs
 
 <details>
-  <summary>Capteur de consommation énergétique</summary>
+  <summary>Capteur d'énergie journalière</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_device_daily_consumption`
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere` (ex: `sensor.chambre_energie_journaliere`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Classe d'état** : Total croissant
-  - **Description** : Affiche la consommation énergétique journalière cumulée de l'appareil (dans le fuseau horaire de Home Assistant)
-  - **Fréquence de mise à jour** : Chaque 1 heure (à `:05`)
-  - **Remarque** : Pour les contrats heures pleines/creuses, des capteurs dédiés `peak` et `off_peak` sont également créés avec des plages semi-ouvertes `[début, fin[` afin d'éviter le double comptage aux limites d'heures.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Fréquence de mise à jour** : Chaque 1 heure
 </details>
 
 <details>
-  <summary>Capteur d'état de connexion</summary>
+  <summary>Capteur d'énergie journalière en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_device_connected`
-  - **Type** : Capteur Enum
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_pleines` (ex: `sensor.chambre_energie_journaliere_heures_pleines`)
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
+</details>
+
+<details>
+  <summary>Capteur d'énergie journalière en heures creuses</summary>
+
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_creuses` (ex: `sensor.chambre_energie_journaliere_heures_creuses`)
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
+</details>
+
+<details>
+  <summary>Capteur d'état de santé</summary>
+
+  - **ID d'entité** : `sensor.<device_name>_etat_de_sante` (ex: `sensor.chambre_etat_de_sante`)
+  - **Type** : Capteur Enum de diagnostic
   - **Classe de périphérique** : Enum
   - **États** : `Connecté`, `Déconnecté`, `Test en cours`
-  - **Description** : Indique l'état de connexion de l'appareil
+  - **Description** : Indique l'état de santé de l'appareil
+  - **Disponibilité** : Créé lorsque les données de santé sont disponibles
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
 <details>
   <summary>Capteur du mode actuel</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_device_current_mode`
+  - **ID d'entité** : `sensor.<device_name>_mode_actuel` (ex: `sensor.chambre_mode_actuel`)
   - **Type** : Capteur Enum
   - **Classe de périphérique** : Enum
   - **États** : `Confort`, `Économie`, `Protection antigel`, `Température`, `Activé`, `Arrêt`
@@ -271,16 +308,72 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 </details>
 
 <details>
-  <summary>Capteur de programmation (désactivé par défaut)</summary>
+  <summary>Capteur de programmation</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_device_programming`
-  - **Type** : Capteur Enum
+  - **ID d'entité** : `sensor.<device_name>_programmation` (ex: `sensor.chambre_programmation`)
+  - **Type** : Capteur Enum de diagnostic
   - **Classe de périphérique** : Enum
   - **États** : `Manuel`, `Par défaut`, `Utilisateur`, `Rapide`
   - **Description** : Indique quel type de programmation est actuellement actif
   - **Icône** : Change dynamiquement en fonction du type de programmation
+  - **Disponibilité** : Créé lorsque le type de programmation de l'appareil est disponible
   - **Fréquence de mise à jour** : Chaque 1 minute
-  - **Remarque** : Ce capteur est désactivé par défaut. Activez-le dans les paramètres de l'entité si nécessaire.
+</details>
+
+### Capteurs du système
+
+Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis**. Si votre compte Voltalis gère plusieurs sites, cet appareil s'appelle `Voltalis (<id du site>)` et les ID d'entité ci-dessous commencent par `voltalis_<id du site>_` (ex : `sensor.voltalis_1234_puissance_actuelle`).
+
+<details>
+  <summary>Capteur de puissance actuelle</summary>
+
+  - **ID d'entité** : `sensor.voltalis_puissance_actuelle`
+  - **Type** : Capteur de puissance avec classe d'état mesure
+  - **Unité** : W (Watts)
+  - **Classe de périphérique** : Puissance
+  - **Description** : Affiche la consommation totale de puissance en quasi temps réel de tous vos appareils Voltalis
+  - **Disponibilité** : Toujours fourni
+</details>
+
+<details>
+  <summary>Capteur d'énergie journalière du site</summary>
+
+  - **ID d'entité** : `sensor.voltalis_daily_energy`
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Disponibilité** : Toujours fourni
+</details>
+
+<details>
+  <summary>Capteur d'énergie journalière du site en heures pleines</summary>
+
+  - **ID d'entité** : `sensor.voltalis_daily_energy_peak`
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
+</details>
+
+<details>
+  <summary>Capteur d'énergie journalière du site en heures creuses</summary>
+
+  - **ID d'entité** : `sensor.voltalis_daily_energy_off_peak`
+  - **Type** : Capteur d'énergie
+  - **Unité** : Wh (Watt-heures)
+  - **Classe de périphérique** : Énergie
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
+</details>
+
+<details>
+  <summary>Capteur de disponibilité de la suspension du délestage</summary>
+
+  - **ID d'entité** : `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de`
+  - **Type** : Capteur de date et heure
+  - **Description** : Date à partir de laquelle le [bouton de suspension du délestage](#entités-bouton) peut être utilisé à nouveau. Le bouton est disponible si cette date est passée, ou si l'état est « Inconnu » (le bouton n'a jamais été utilisé).
 </details>
 
 ### Capteurs du contrat énergétique
@@ -288,39 +381,10 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 L'intégration fournit également des capteurs liés à votre contrat d'énergie :
 
 <details>
-  <summary>Capteur de consommation en temps réel</summary>
-
-  - **ID d'entité** : `sensor.voltalis_energy_contract_live_consumption`
-  - **Type** : Capteur de puissance
-  - **Unité** : W (Watts)
-  - **Classe de périphérique** : Puissance
-  - **Classe d'état** : Mesure
-  - **Description** : Affiche la consommation totale de puissance en quasi temps réel de tous vos appareils Voltalis
-  - **Icône** : `mdi:flash`
-  - **Fréquence de mise à jour** : Toutes les 10 minutes (à :00, :10, :20, :30, :40, :50 de chaque heure)
-  - **Remarque** : Ce capteur agrège la consommation en temps réel de tous les appareils gérés par Voltalis
-</details>
-
-<details>
-  <summary>Capteurs de consommation journalière</summary>
-
-  - **IDs d'entité** :
-    - `sensor.voltalis_energy_contract_daily_consumption` (consommation journalière totale de tous les appareils sur toutes les heures, y compris pour les contrats `Base`)
-    - `sensor.voltalis_energy_contract_daily_consumption_peak` (contrats heures pleines/creuses uniquement)
-    - `sensor.voltalis_energy_contract_daily_consumption_off_peak` (contrats heures pleines/creuses uniquement)
-  - **Type** : Capteur d'énergie
-  - **Unité** : Wh (Watt-heures)
-  - **Classe de périphérique** : Énergie
-  - **Classe d'état** : Total croissant
-  - **Description** : Agrège la consommation énergétique journalière de tous les appareils Voltalis dans le fuseau horaire de Home Assistant. Les plages heures pleines et heures creuses utilisent des intervalles semi-ouverts `[début, fin[`.
-  - **Fréquence de mise à jour** : Chaque 1 heure (à `:05`)
-</details>
-
-<details>
   <summary>Capteur de puissance souscrite</summary>
 
-  - **ID d'entité** : `sensor.voltalis_energy_contract_subscribed_power`
-  - **Type** : Capteur
+  - **ID d'entité** : `sensor.<contract_name>_puissance_souscrite` (ex: `sensor.mon_contrat_puissance_souscrite`)
+  - **Type** : Capteur de puissance apparente
   - **Unité** : kVA (Kilovolt-ampère)
   - **Classe de périphérique** : Puissance apparente
   - **Description** : Affiche votre niveau de puissance souscrite depuis votre contrat d'énergie
@@ -329,66 +393,73 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
 </details>
 
 <details>
-  <summary>Capteur du mode actuel du contrat énergétique</summary>
+  <summary>Capteur du tarif actuel</summary>
 
-  - **ID d'entité** : `sensor.voltalis_energy_contract_current_mode`
-  - **Type** : Capteur
+  - **ID d'entité** : `sensor.<contract_name>_tarif_actuel` (ex: `sensor.mon_contrat_tarif_actuel`)
+  - **Type** : Capteur Enum
   - **États** : `Base`, `Heures pleines`, `Heures creuses`
   - **Description** : Indique la période tarifaire actuelle de votre contrat d'énergie
   - **Icône** : Change dynamiquement en fonction du mode actuel
     - Base : `mdi:sort-calendar-today`
     - Heures pleines : `mdi:sort-calendar-descending`
     - Heures creuses : `mdi:sort-calendar-ascending`
-  - **Fréquence de mise à jour** : Chaque 1 minute (bascule automatiquement selon les heures pleines/creuses de votre contrat)
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
+  - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
 <details>
-  <summary>Capteur du coût actuel du kWh</summary>
+  <summary>Capteur du prix du kWh en option Base</summary>
 
-  - **ID d'entité** : `sensor.voltalis_energy_contract_kwh_current_cost`
-  - **Type** : Capteur monétaire
-  - **Unité** : € (Euro)
-  - **Classe de périphérique** : Monétaire
-  - **Description** : Affiche le coût actuel par kWh selon que vous êtes en heures pleines ou creuses (ou tarif de base)
+  - **ID d'entité** : `sensor.<contract_name>_prix_kwh` (ex: `sensor.mon_contrat_prix_kwh`)
+  - **Type** : Capteur de prix
+  - **Unité** : € (Euro) par kWh
+  - **Description** : Affiche le prix du kWh pour un contrat Base
+  - **Disponibilité** : Fourni pour les contrats Base
+</details>
+
+<details>
+  <summary>Capteur du prix actuel du kWh</summary>
+
+  - **ID d'entité** : `sensor.<contract_name>_prix_kwh_actuel` (ex: `sensor.mon_contrat_prix_kwh_actuel`)
+  - **Type** : Capteur de prix
+  - **Unité** : € (Euro) par kWh
+  - **Description** : Affiche le prix actuel par kWh selon le tarif en cours
   - **Icône** : Change dynamiquement en fonction du mode tarifaire actuel
     - Base : `mdi:gauge`
     - Heures pleines : `mdi:gauge-full`
     - Heures creuses : `mdi:gauge-low`
-  - **Fréquence de mise à jour** : Chaque 1 minute (se met à jour automatiquement lors du passage heures pleines/creuses)
+  - **Fréquence de mise à jour** : Chaque 1 minute
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
 <details>
-  <summary>Capteur du coût du kWh en heures pleines</summary>
+  <summary>Capteur du prix du kWh en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.voltalis_energy_contract_kwh_peak_cost`
-  - **Type** : Capteur monétaire
-  - **Unité** : € (Euro)
-  - **Classe de périphérique** : Monétaire
-  - **Description** : Affiche le coût par kWh pendant les heures pleines
+  - **ID d'entité** : `sensor.<contract_name>_prix_kwh_heures_pleines` (ex: `sensor.mon_contrat_prix_kwh_heures_pleines`)
+  - **Type** : Capteur de prix
+  - **Unité** : € (Euro) par kWh
+  - **Description** : Affiche le prix par kWh pendant les heures pleines
   - **Icône** : `mdi:currency-eur`
-  - **Fréquence de mise à jour** : Se met à jour lorsque les données du contrat changent
-  - **Remarque** : Uniquement disponible pour les contrats heures pleines/creuses
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
 <details>
-  <summary>Capteur du coût du kWh en heures creuses</summary>
+  <summary>Capteur du prix du kWh en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.voltalis_energy_contract_kwh_off_peak_cost`
-  - **Type** : Capteur monétaire
-  - **Unité** : € (Euro)
-  - **Classe de périphérique** : Monétaire
-  - **Description** : Affiche le coût par kWh pendant les heures creuses
+  - **ID d'entité** : `sensor.<contract_name>_prix_kwh_heures_creuses` (ex: `sensor.mon_contrat_prix_kwh_heures_creuses`)
+  - **Type** : Capteur de prix
+  - **Unité** : € (Euro) par kWh
+  - **Description** : Affiche le prix par kWh pendant les heures creuses
   - **Icône** : `mdi:currency-eur`
-  - **Fréquence de mise à jour** : Se met à jour lorsque les données du contrat changent
-  - **Remarque** : Uniquement disponible pour les contrats heures pleines/creuses
+  - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
 ### Entités de sélection
 
 <details>
-  <summary>Sélecteur de préset d'appareil</summary>
+  <summary>Sélection du préset de l'appareil</summary>
 
-  - **ID d'entité** : `select.<device_name>_device_preset`
+  - **ID d'entité** : `select.<device_name>_prereglage` (ex: `select.chambre_prereglage`)
   - **Type** : Sélection
   - **Options** : Automatique, Activé (si disponible), Confort, Économie, Protection antigel, Température, Arrêt
   - **Description** : Permet de basculer rapidement entre différents modes de fonctionnement pour un appareil individuel
@@ -404,9 +475,9 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
 </details>
 
 <details>
-  <summary>Sélecteur de programme</summary>
+  <summary>Sélection du programme</summary>
 
-  - **ID d'entité** : `select.voltalis_program_select`
+  - **ID d'entité** : `select.voltalis_programme` (`select.voltalis_<id du site>_programme` si votre compte gère plusieurs sites)
   - **Type** : Sélection
   - **Description** : Permet de sélectionner des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis)
   - **Icône** : `mdi:playlist-edit`
@@ -419,7 +490,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
 <details>
   <summary>Interrupteur d'appareil</summary>
 
-  - **ID d'entité** : `switch.<device_name>_device_switch`
+  - **ID d'entité** : `switch.<device_name>_interrupteur_de_l_appareil` (ex: `switch.chambre_interrupteur_de_l_appareil`)
   - **Type** : Interrupteur
   - **Description** : Contrôle simple marche/arrêt pour l'appareil
   - **Fonctionnalités** :
@@ -432,6 +503,47 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
     - Intégration avec les assistants vocaux (« Allume le radiateur de la chambre »)
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
+
+### Entités bouton
+
+<details>
+  <summary>Bouton de suspension du délestage</summary>
+
+  - **ID d'entité** : `button.voltalis_suspendre_le_delestage_6_h`
+  - **Type** : Bouton
+  - **Description** : Arrête le délestage (ou « modulation ») en cours sur tout le site, comme le bouton « Annuler une modulation en cours » de MyVoltalis
+  - **Durée de la suspension : 6 heures.** D'après la notice de Voltalis, votre logement n'est plus modulé pendant les 6 heures suivantes. Le délestage reprend ensuite de lui-même.
+  - **Limite : une fois toutes les 12 heures.** Après un appui, le bouton est grisé (« Indisponible ») pendant 12 heures, puis se réactive tout seul. Une automatisation qui l'utilise entre-temps n'a aucun effet. Le capteur `sensor.voltalis_suspension_du_delestage_disponible_a_partir_de` donne la date du prochain appui possible. Si Voltalis est injoignable, vous pouvez réessayer après 5 minutes.
+  - **Pourquoi cette limite** : le délestage est la raison d'être du service Voltalis. Ses [conditions d'utilisation](https://voltalis.com/cgu) vous permettent de l'interrompre à tout moment, mais demandent un usage raisonnable, et un usage abusif peut mener à la résiliation de votre contrat. N'automatisez pas ce bouton pour éviter tous les délestages.
+  - **Remarque** : Voltalis n'indique pas si un délestage est en cours, donc le bouton est aussi disponible quand il n'y en a pas.
+</details>
+
+<details>
+  <summary>Bouton des données de délestage</summary>
+
+  - **ID d'entité** : `button.voltalis_enregistrer_les_donnees_de_delestage`
+  - **Type** : Bouton (diagnostic)
+  - **Description** : Écrit les données brutes de Voltalis dans les journaux, pour [nous aider à détecter le délestage](#nous-aider-à-détecter-le-délestage). Il n'arrête pas le délestage, et n'utilise pas les 12 heures du bouton de suspension
+  - **Disponibilité** : n'existe que si l'option [**Niveau de log**](#paramètres-avancés) de l'entrée est `debug`
+</details>
+
+## Tableau de bord Énergie
+
+L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
+
+| Statistique | Contenu |
+|---|---|
+| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de toute la maison, par heure (Wh) |
+| `Voltalis coût de l'énergie` (et `(heures pleines)` / `(heures creuses)`) | Coût de cette énergie, par heure (€), aux prix actuels de votre contrat |
+| `<appareil> énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de chaque appareil, par heure (Wh) |
+
+Pour la configurer, allez dans **Paramètres** → **Tableaux de bord** → **Énergie** :
+
+1. Dans **Réseau électrique**, ajoutez une source de consommation et choisissez `Voltalis énergie`. Avec un contrat Heures pleines/Heures creuses, ajoutez plutôt `Voltalis énergie (heures pleines)` et `Voltalis énergie (heures creuses)`, comme deux sources.
+2. Pour le coût de chaque source, choisissez l'option qui utilise une entité suivant les coûts totaux, et sélectionnez la statistique `Voltalis coût de l'énergie` correspondante.
+3. Dans **Appareils individuels**, ajoutez les statistiques `<appareil> énergie`.
+
+Voltalis publie chaque heure une fois qu'elle est terminée : la dernière heure affichée est donc toujours la précédente. Les heures manquées pendant un arrêt de Home Assistant sont ajoutées à la mise à jour suivante. Les capteurs « Énergie du jour (1 h de retard) » montrent les mêmes données pour la journée en cours, avec le même retard.
 
 ## Dépannage
 
@@ -474,6 +586,16 @@ logger:
   logs:
     custom_components.voltalis: debug
 ```
+
+### Nous aider à détecter le délestage
+
+L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous en remarquez un, vous pouvez nous aider :
+
+1. Réglez l'option **Niveau de log** de l'intégration sur `debug` avant le délestage
+2. Pendant le délestage, appuyez sur le bouton **Enregistrer les données de délestage**, qui apparaît avec le niveau `debug`. L'intégration lit les données brutes de Voltalis, une requête à la fois : l'appui prend donc 10 secondes ou plus. Si vous voulez aussi suspendre le délestage, faites-le **ensuite**
+3. Téléchargez les journaux complets et copiez les lignes qui contiennent `Load shedding capture`
+4. Relisez-les avant de les partager : elles contiennent les noms de vos appareils et des identifiants internes de Voltalis, mais ni votre mot de passe ni votre jeton d'accès
+5. Publiez-les dans l'[issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
 
 ## Suppression
 
@@ -521,7 +643,7 @@ Définissez l'appareil en mode manuel avec un préset spécifique ou une tempér
 **Paramètres :**
 - `preset_mode` (optionnel) : Le mode préset à appliquer (confort, économie, protection_antigel, aucun)
 - `temperature` (optionnel) : Température cible en Celsius. Si défini, l'appareil utilisera le mode température
-- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
+- `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures, décimales acceptées, par ex. `1.5` pour 1 h 30). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
 
 **Exemples :**
 
@@ -529,7 +651,7 @@ Définissez l'appareil en mode manuel avec un préset spécifique ou une tempér
 # Définir le mode confort pour 3 heures
 service: voltalis.set_manual_mode
 target:
-  entity_id: climate.living_room_heater
+  entity_id: climate.chambre
 data:
   preset_mode: comfort
   duration_hours: 3
@@ -537,14 +659,14 @@ data:
 # Définir à 21°C indéfiniment
 service: voltalis.set_manual_mode
 target:
-  entity_id: climate.bedroom_heater
+  entity_id: climate.chambre
 data:
   temperature: 21
 
 # Définir le mode économie avec température personnalisée pour 5 heures
 service: voltalis.set_manual_mode
 target:
-  entity_id: climate.kitchen_heater
+  entity_id: climate.seche_serviette
 data:
   preset_mode: eco
   temperature: 19.5
@@ -562,7 +684,7 @@ Retournez l'appareil au mode de programmation automatique (programme utilisateur
 ```yaml
 service: voltalis.disable_manual_mode
 target:
-  entity_id: climate.living_room_heater
+  entity_id: climate.chambre
 ```
 
 ### Définir l'accélération rapide
@@ -573,7 +695,7 @@ Accélérez rapidement le chauffage pour une courte période. Utile pour un chau
 
 **Paramètres :**
 - `temperature` (optionnel) : Température cible pour le mode accélération. Si non spécifié, utilise le mode confort avec une température augmentée
-- `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures). Par défaut, 2 heures
+- `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures, décimales acceptées, par ex. `0.5` pour 30 min). Par défaut, 2 heures
 
 **Exemples :**
 
@@ -581,12 +703,12 @@ Accélérez rapidement le chauffage pour une courte période. Utile pour un chau
 # Accélération rapide de 2 heures à température confort
 service: voltalis.set_quick_boost
 target:
-  entity_id: climate.living_room_heater
+  entity_id: climate.chambre
 
 # Accélération à 23°C pour 1 heure
 service: voltalis.set_quick_boost
 target:
-  entity_id: climate.bathroom_heater
+  entity_id: climate.seche_serviette
 data:
   temperature: 23
   duration_hours: 1
@@ -608,7 +730,7 @@ automation:
     action:
       - service: voltalis.set_quick_boost
         target:
-          entity_id: climate.living_room_heater
+          entity_id: climate.chambre
         data:
           duration_hours: 2
 
@@ -621,7 +743,7 @@ automation:
     action:
       - service: voltalis.set_manual_mode
         target:
-          entity_id: climate.bedroom_heater
+          entity_id: climate.chambre
         data:
           preset_mode: eco
           duration_hours: 8
@@ -635,7 +757,7 @@ automation:
     action:
       - service: voltalis.disable_manual_mode
         target:
-          entity_id: climate.bedroom_heater
+          entity_id: climate.chambre
 ```
 
 ## Options de configuration
@@ -685,6 +807,7 @@ Personnalisez les températures par défaut pour les différents modes de foncti
   - Contrôle la verbosité des logs dans Home Assistant
   - Options : `debug`, `info`, `warning`, `error`, `critical`
   - Utile pour le dépannage ou le débogage
+  - Chaque entrée (site) a son propre niveau. Un niveau fixé pour `custom_components.voltalis` dans Home Assistant (`logger` dans `configuration.yaml`, ou **Activer la journalisation de débogage**) le remplace pour toutes les entrées
 
 ### Exemples de cas d'usage
 
