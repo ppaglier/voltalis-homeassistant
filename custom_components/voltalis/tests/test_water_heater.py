@@ -444,6 +444,78 @@ async def test_water_heater_away_mode_interrupted_then_turned_off(
     assert (state.state, state.attributes[ATTR_AWAY_MODE]) == (WaterHeaterCurrentOperationEnum.ON.value, "off")
 
 
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_manual", [False, True])
+async def test_water_heater_away_mode_refused_while_off(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_manual: bool
+) -> None:
+    """Regression: a heater already off was taken for the proof that Voltalis had accepted the request."""
+
+    entity_id = "water_heater.water_heater_1"
+    module = fixture.get_home_assistant_voltalis_module()
+    handle = module.get_devices_handler.handle
+
+    async def handle_off() -> Any:
+        devices = await handle()
+        prog_type = ProgramTypeEnum.MANUAL if is_manual else ProgramTypeEnum.USER
+        return {
+            id: device.model_copy(
+                update={"programming": device.programming.model_copy(update={"prog_type": prog_type, "is_on": False})}
+            )
+            for id, device in devices.items()
+        }
+
+    monkeypatch.setattr(module.get_devices_handler, "handle", handle_off)
+    await module.device_coordinator.async_refresh()
+    monkeypatch.setattr(
+        module.set_water_heater_operation_handler, "handle", AsyncMock(side_effect=VoltalisConnectionException("down"))
+    )
+    with pytest.raises(HomeAssistantError):
+        await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: True})
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "off"
+
+
+@pytest.mark.e2e
+async def test_water_heater_action_queued_during_a_reload_is_refused(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the away mode was sent after the entity stored its data, so the heater stayed off for good."""
+
+    handler = fixture.get_home_assistant_voltalis_module().set_water_heater_operation_handler
+    handle = handler.handle
+    sent, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_handle(command: SetWaterHeaterOperationCommand) -> None:
+        await handle(command)
+        sent.set()
+        await answered.wait()
+
+    monkeypatch.setattr(handler, "handle", slow_handle)
+    entity_id = "water_heater.water_heater_1"
+
+    async def call(service: str, data: dict[str, Any]) -> None:
+        await fixture.hass.services.async_call(
+            WATER_HEATER_DOMAIN, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True
+        )
+
+    running = asyncio.create_task(call(SERVICE_TURN_ON, {}))
+    await sent.wait()
+    queued = asyncio.create_task(call(SERVICE_SET_AWAY_MODE, {ATTR_AWAY_MODE: True}))
+    await asyncio.sleep(0.05)
+    reload = asyncio.create_task(fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id))
+    await asyncio.sleep(0.05)
+    answered.set()
+    results = await asyncio.gather(running, queued, return_exceptions=True)
+    assert await reload
+    await fixture.hass.async_block_till_done(True)
+
+    # Accepted with its away mode, or refused: never the heater off without the away mode
+    state = fixture.get_entity_state(entity_id)
+    is_refused = isinstance(results[1], HomeAssistantError)
+    assert results[0] is None
+    assert (state.state, state.attributes[ATTR_AWAY_MODE]) == (("on", "off") if is_refused else ("off", "on"))
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

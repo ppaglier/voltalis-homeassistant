@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import cast
 
 from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -139,6 +139,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.hass = hass
         self.running_actions = RunningActions(self.hass)
         self.entry = entry
+        # Home Assistant does not unload the entries when it stops
+        entry.async_on_unload(hass.async_add_shutdown_job(HassJob(self.running_actions.async_close)))
 
         self.hass.data.setdefault(DOMAIN, {})
 
@@ -250,7 +252,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         await self.__unload_publishers()
 
         # The running actions first: the next setup reads what they store (away mode, date of the next stop)
-        await self.running_actions.async_wait()
+        await self.running_actions.async_close()
 
         # Unload platforms before closing the client session
         unload_ok = await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from datetime import date
 from typing import TypeVar, cast
 
@@ -90,10 +91,18 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
 
         return str(err.errors(include_input=False, include_url=False, include_context=False))
 
-    def __parse_list(self, dto: type[TDto], data: object, *, name: str, is_strict: bool = False) -> list[TDto]:
+    def __parse_list(
+        self,
+        dto: type[TDto],
+        data: object,
+        *,
+        name: str,
+        is_required: Callable[[object], bool] = lambda _: False,
+    ) -> list[TDto]:
         """
         Parse the items of a list. An invalid one is left out, so that a value Voltalis adds to one item does not make
-        all the others unavailable. Raise VoltalisValidationException if nothing can be read, or if is_strict.
+        all the others unavailable. Raise VoltalisValidationException if nothing can be read, or if an
+        invalid item is required.
         """
 
         if not isinstance(data, list):
@@ -101,14 +110,16 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
 
         items: list[TDto] = []
         errors: list[str] = []
+        is_refused = False
         for index, item in enumerate(data):
             try:
                 items.append(dto.model_validate(item))
             except ValidationError as err:
                 errors.append(f"item {index}: {self.__describe(err)}")
+                is_refused = is_refused or is_required(item)
 
         message = "; ".join(errors)
-        if errors and (is_strict or not items):
+        if errors and (is_refused or not items):
             raise VoltalisValidationException(f"Invalid {name}: {message}")
         if errors and self.__invalid_items.get(name) != message:
             self.__logger.warning("Some %s are ignored, as they are invalid: %s", name, message)
@@ -268,7 +279,9 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
             VoltalisSubscriberContractDto,
             response.data,
             name="subscriber contracts",
-            is_strict=True,  # Without the current contract, the site would look like a site without contract
+            is_required=lambda _: (
+                True
+            ),  # Without the current contract, the site would look like a site without contract
         )
 
         contracts = {contract.id: contract.to_energy_contract() for contract in parsed_contracts}
@@ -294,13 +307,16 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get programs") from err
 
-        # Strict: without the enabled program, the site would look like a site without an enabled program, and selecting
-        # another one would not disable it
+        # Without the enabled program, the site would look like a site without an enabled program, and selecting another
+        # one would not disable it
+        def is_required(item: object) -> bool:
+            return not isinstance(item, dict) or item.get("enabled") is not False
+
         parsed_quick_programs = self.__parse_list(
-            VoltalisProgramDto, quick_programs_response.data, name="quick programs", is_strict=True
+            VoltalisProgramDto, quick_programs_response.data, name="quick programs", is_required=is_required
         )
         parsed_user_programs = self.__parse_list(
-            VoltalisProgramDto, user_programs_response.data, name="user programs", is_strict=True
+            VoltalisProgramDto, user_programs_response.data, name="user programs", is_required=is_required
         )
 
         # Set program

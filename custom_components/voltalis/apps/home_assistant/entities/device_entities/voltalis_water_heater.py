@@ -190,6 +190,8 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
             else:
                 before_away_mode_operation = self.__current_operation
 
+            was_off = self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
+            was_forced_off = self.__is_forced_off
             is_accepted = False
             try:
                 async with self._async_voltalis_action():
@@ -198,14 +200,23 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
             finally:
                 # Voltalis may have accepted a request that failed: the refreshed data tell it. If they are missing too,
                 # the next ones end the away mode if it was not accepted
-                if (
-                    is_accepted
-                    or not self.coordinator.last_update_success
-                    or self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
-                ):
+                if not self.coordinator.last_update_success:
+                    is_accepted = is_accepted or not was_off
+                elif self.__is_forced_off and not was_forced_off:
+                    is_accepted = True
+                if is_accepted:
                     self.__before_away_mode_operation = before_away_mode_operation
                     self._attr_is_away_mode_on = True
                     self.async_write_ha_state()
+
+    @property
+    def __is_forced_off(self) -> bool:
+        """Off because of a manual setting, and not because of the planning."""
+
+        return (
+            self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
+            and self._current_device.programming.prog_type is ProgramTypeEnum.MANUAL
+        )
 
     async def async_turn_away_mode_off(self) -> None:
         """Disable away mode by returning to the previous operation (automatic if it is unknown)."""

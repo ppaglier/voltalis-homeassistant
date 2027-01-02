@@ -81,6 +81,10 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
     async def async_select_option(self, option: str) -> None:
         """Change the selected program mode."""
 
+        # Until its end: between its two requests, the site has no program at all
+        await self._voltalis_module.running_actions.async_run(self.__async_select_option(option))
+
+    async def __async_select_option(self, option: str) -> None:
         new_program = self._get_program_by_name(option)
         async with self._async_voltalis_action():
             await self._voltalis_module.set_program_handler.handle(

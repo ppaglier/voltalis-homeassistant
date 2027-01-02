@@ -797,13 +797,15 @@ async def test_climate_action_cancelled_during_its_refresh(
 
 
 @pytest.mark.e2e
-async def test_climate_quick_boost_over_a_temporary_setting(fixture: HomeAssistantFixture) -> None:
-    """Regression: a temporary setting was taken for a boost, so the boost did not raise the temperature."""
+async def test_climate_quick_boost_after_a_reload_does_not_add_up(fixture: HomeAssistantFixture) -> None:
+    """The boost already running is recognized without having been started by this instance."""
 
     entity_id = "climate.heater_1"
     await fixture.async_call_service(DOMAIN, "set_manual_mode", entity_id, {"temperature": 24.0, "duration_hours": 3})
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await fixture.hass.async_block_till_done(True)
     await fixture.async_call_service(DOMAIN, "set_quick_boost", entity_id, {"duration_hours": 1})
-    assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 26.0
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 24.0
 
 
 # We can't use the module-level because of the hass fixture scope

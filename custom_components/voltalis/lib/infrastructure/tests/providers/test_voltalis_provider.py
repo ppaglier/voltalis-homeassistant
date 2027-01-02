@@ -617,12 +617,16 @@ async def test_an_invalid_program_refuses_the_whole_list(
     """Regression: without the enabled program, selecting another one left both of them enabled."""
 
     provider = _require_api_provider(fixture)
-    data = [{"id": 1, "name": None, "enabled": True}, {"id": 2, "name": "b", "enabled": False}]
+    data: list[dict[str, object]] = [{"id": 1, "name": None, "enabled": True}, {"id": 2, "name": "b", "enabled": False}]
     monkeypatch.setattr(
         provider._client, "send_request", AsyncMock(return_value=HttpClientResponse(data=data, status=200, url=""))
     )
     with pytest.raises(VoltalisValidationException):
         await provider.get_programs()
+
+    # An invalid program that is not enabled changes nothing for the others
+    data[0]["enabled"] = False
+    assert list(await provider.get_programs()) == [2]
 
 
 @pytest.mark.integration

@@ -1,5 +1,6 @@
 """E2E tests for the Voltalis select platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -12,8 +13,12 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
+from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
+    VoltalisProviderVoltalisApi,
+)
 
 PRESET_ICONS = {
     "comfort": "mdi:home-thermometer",
@@ -353,6 +358,54 @@ async def test_select_program_shows_each_choice_at_once(fixture: HomeAssistantFi
             SELECT_DOMAIN, SERVICE_SELECT_OPTION, {ATTR_ENTITY_ID: entity_id, ATTR_OPTION: option}, blocking=True
         )
         assert fixture.get_entity_state(entity_id).state == option
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_reload", [False, True])
+async def test_select_program_finishes_an_interrupted_change(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_reload: bool
+) -> None:
+    """Regression: interrupted between its two requests, the change left the site without any program."""
+
+    builder = ProgramBuilder().with_type(ProgramTypeEnum.USER)
+    fixture.voltalis_server.given_programs(
+        [
+            builder.with_id(1).with_name("Morning").with_enabled(True).build(),
+            builder.with_id(2).with_name("Night").with_enabled(False).build(),
+        ]
+    )
+    module = fixture.get_home_assistant_voltalis_module()
+    await module.programs_coordinator.async_refresh()
+    toggle_program = VoltalisProviderVoltalisApi.toggle_program
+    disabled, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_toggle_program(provider: VoltalisProviderVoltalisApi, program: Program) -> None:
+        await toggle_program(provider, program)
+        disabled.set()
+        await answered.wait()
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "toggle_program", slow_toggle_program)
+    change = asyncio.create_task(
+        fixture.hass.services.async_call(
+            SELECT_DOMAIN,
+            SERVICE_SELECT_OPTION,
+            {ATTR_ENTITY_ID: "select.voltalis_program", ATTR_OPTION: "Night"},
+            blocking=True,
+        )
+    )
+    await disabled.wait()
+    reload: asyncio.Task[bool] | None = None
+    if is_reload:
+        reload = asyncio.create_task(fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id))
+        await asyncio.sleep(0.05)
+    else:
+        change.cancel()
+    answered.set()
+    await asyncio.gather(change, return_exceptions=True)
+    if reload is not None:
+        assert await reload
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state("select.voltalis_program").state == "Night"
 
 
 # We can't use the module-level because of the hass fixture scope

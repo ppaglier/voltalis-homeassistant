@@ -705,7 +705,7 @@ Service: `voltalis.set_quick_boost`
 Quickly boost heating for a short period. Useful for rapid heating before arriving home.
 
 **Parameters:**
-- `temperature` (optional): Target temperature for boost mode. Within the limits of the [options](#temperature-settings). If not specified, uses comfort mode, or raises the target by 2°C (to 2°C above the default comfort temperature at least) if the device is in temperature mode
+- `temperature` (optional): Target temperature for boost mode. Within the limits of the [options](#temperature-settings). If not specified, uses comfort mode, or raises the target by 2°C (to 2°C above the default comfort temperature at least) if the device is in temperature mode. During a temporary setting, such as another boost, the increases do not add up: the target only goes up to 2°C above the default comfort temperature
 - `duration_hours` (optional): How long to boost heating (in hours, fractions allowed, e.g. `0.5` for 30 min). Default is 2 hours
 
 **Examples:**

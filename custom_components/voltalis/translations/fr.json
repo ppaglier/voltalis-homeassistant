@@ -262,6 +262,9 @@
     },
     "mode_not_supported": {
       "message": "Le mode {mode} n'est pas disponible pour cet appareil. Modes disponibles : {modes}."
+    },
+    "integration_stopping": {
+      "message": "L'intégration Voltalis s'arrête ou se recharge : recommencez ensuite."
     }
   },
   "services": {

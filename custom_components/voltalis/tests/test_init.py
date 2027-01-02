@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -378,6 +378,29 @@ async def test_the_reason_of_a_failed_setup_is_shown_and_logged_once(
         and record.levelno >= logging.INFO
         and "Voltalis connection error" in record.getMessage()
     ]
+
+
+@pytest.mark.e2e
+async def test_the_shutdown_waits_for_the_running_actions(fixture: HomeAssistantFixture) -> None:
+    """Regression: an action running when Home Assistant stops lost its result (away mode, date of the next stop)."""
+
+    running_actions = fixture.get_home_assistant_voltalis_module().running_actions
+    answered = asyncio.Event()
+    stored: list[bool] = []
+
+    async def action() -> None:
+        await answered.wait()
+        stored.append(True)
+
+    fixture.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda _: stored.append(False))
+    caller = asyncio.create_task(running_actions.async_run(action()))
+    await asyncio.sleep(0)
+    stop = asyncio.create_task(fixture.hass.async_stop(force=True))
+    await asyncio.sleep(0.05)
+    answered.set()
+    await caller
+    await stop
+    assert stored == [True, False]
 
 
 # We can't use the module-level because of the hass fixture scope
