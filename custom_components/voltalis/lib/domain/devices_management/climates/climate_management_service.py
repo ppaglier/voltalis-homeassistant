@@ -155,5 +155,11 @@ class ClimateManagementService:
 
         # In UTC, so that the duration stays right when the clocks change
         now = self.__date_provider.get_now(UTC).replace(second=0, microsecond=0)
-        end_date = self.__date_provider.to_local(now + timedelta(minutes=max(1, round(duration_hours * 60))))
+        end = now + timedelta(minutes=max(1, round(duration_hours * 60)))
+        end_date = self.__date_provider.to_local(end)
+
+        # In autumn, an hour is repeated and Voltalis only receives a local time: an end in the second one could be
+        # read as the first one, too early or already past. The setting lasts one hour more instead
+        if self.__date_provider.to_local(end - timedelta(hours=1)) == end_date:
+            end_date += timedelta(hours=1)
         return end_date, False

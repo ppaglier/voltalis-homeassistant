@@ -17,7 +17,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
-from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -295,14 +294,12 @@ async def test_live_power_retry_is_not_planned_when_the_entry_is_unloaded_during
     request_started = asyncio.Event()
     api_answered = asyncio.Event()
 
-    async def slow_failure() -> None:
+    async def slow_failure() -> dict[int, LivePower]:
         request_started.set()
         await api_answered.wait()
-        coordinator.last_update_success = False
-        coordinator.last_exception = UpdateFailedUnreachable("Voltalis connection error")
+        raise VoltalisConnectionException("down")
 
-    request_refresh = AsyncMock(side_effect=slow_failure)
-    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
+    monkeypatch.setattr(coordinator, "_get_data", slow_failure)
     freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=10, second=1, microsecond=0))
     async_fire_time_changed(fixture.hass)
     await request_started.wait()
@@ -310,9 +307,29 @@ async def test_live_power_retry_is_not_planned_when_the_entry_is_unloaded_during
     assert await fixture.hass.config_entries.async_unload(fixture.get_config_entry().entry_id)
     api_answered.set()
     await fixture.hass.async_block_till_done(True)
+    assert not coordinator.last_update_success
 
+    # An unloaded coordinator sends no request anyway: check that no retry runs
+    request_refresh = AsyncMock()
+    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
     await _async_reach_live_power_retry(fixture, freezer)
-    request_refresh.assert_called_once()
+    request_refresh.assert_not_called()
+
+
+@pytest.mark.e2e
+async def test_live_power_retry_is_cancelled_when_the_api_is_already_back(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another refresh succeeded before the retry: one more request would be useless."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().live_power_coordinator
+    await _async_fail_live_power_slot(fixture, freezer)
+    await fixture.async_refresh_coordinator(coordinator)
+
+    request_refresh = AsyncMock()
+    monkeypatch.setattr(coordinator, "async_request_refresh", request_refresh)
+    await _async_reach_live_power_retry(fixture, freezer)
+    request_refresh.assert_not_called()
 
 
 @pytest.mark.e2e

@@ -139,6 +139,33 @@ async def test_set_program_can_be_tried_again_after_a_failure(
     )
 
 
+@pytest.mark.unit
+async def test_set_program_twice_before_the_next_refresh(fixture: ProgramsManagementFixture) -> None:
+    """Test the program enabled by the first change is disabled by the second one, without reading them again."""
+
+    # Given
+    programs = {
+        program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id == 1).build()
+        for program_id in [1, 2, 3]
+    }
+    fixture.given_programs([program.model_copy() for program in programs.values()])
+
+    # When
+    for new_program_id in [2, 3]:
+        await fixture.set_program_handler.handle(
+            new_program=programs[new_program_id],
+            enabled_programs=[program for program in programs.values() if program.enabled],
+        )
+
+    # Then
+    fixture.then_programs_should_be(
+        {
+            program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id == 3).build()
+            for program_id in [1, 2, 3]
+        }
+    )
+
+
 @pytest.fixture
 def fixture() -> ProgramsManagementFixture:
     return ProgramsManagementFixture()

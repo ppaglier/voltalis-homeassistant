@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import probatio
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate.const import (
     ATTR_HVAC_MODE,
     ATTR_PRESET_MODE,
@@ -18,6 +19,7 @@ from homeassistant.components.climate.const import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import DOMAIN
@@ -341,7 +343,7 @@ async def test_climate_set_temperature(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("freezer")  # The end date must not cross a minute
+@pytest.mark.usefixtures("at_noon")
 async def test_climate_has_service_set_quick_boost(fixture: HomeAssistantFixture) -> None:
     """Test that climate entities have set_quick_boost service."""
 
@@ -385,7 +387,7 @@ async def test_climate_has_service_set_quick_boost(fixture: HomeAssistantFixture
 
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("freezer")  # The end date must not cross a minute
+@pytest.mark.usefixtures("at_noon")
 async def test_climate_has_service_set_manual_mode_with_preset(fixture: HomeAssistantFixture) -> None:
     """Test that climate entities have set_manual_mode service with preset."""
 
@@ -428,7 +430,7 @@ async def test_climate_has_service_set_manual_mode_with_preset(fixture: HomeAssi
 
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("freezer")  # The end date must not cross a minute
+@pytest.mark.usefixtures("at_noon")
 async def test_climate_set_manual_mode_accepts_fractional_duration(fixture: HomeAssistantFixture) -> None:
     """Test that set_manual_mode keeps a fractional duration (1.5 h ends 90 minutes later)."""
 
@@ -461,7 +463,7 @@ async def test_climate_set_manual_mode_accepts_fractional_duration(fixture: Home
 
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("freezer")  # The end date must not cross a minute
+@pytest.mark.usefixtures("at_noon")
 async def test_climate_set_quick_boost_keeps_half_hour(fixture: HomeAssistantFixture) -> None:
     """Test that a 0.5 h quick boost lasts 30 minutes instead of being truncated to 0 h."""
 
@@ -622,6 +624,12 @@ async def fixture_all() -> AsyncGenerator[HomeAssistantFixture, None]:
     await fixture.async_before_all()
     yield fixture
     await fixture.async_after_all()
+
+
+@pytest.fixture
+def at_noon(freezer: FrozenDateTimeFactory) -> None:
+    """Stop the clock far from a clock change: the end dates are then the local time plus the duration."""
+    freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0))
 
 
 @pytest.fixture(scope="function")

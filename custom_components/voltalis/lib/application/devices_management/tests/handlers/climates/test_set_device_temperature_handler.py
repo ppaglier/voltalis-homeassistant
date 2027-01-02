@@ -104,18 +104,27 @@ async def test_set_device_temperature_rounds_fractional_duration_to_the_minute(
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "now,expected_end_date",
+    "now,duration_hours,expected_end_date",
     [
-        (datetime(2027, 3, 28, 1, 30), datetime(2027, 3, 28, 4, 30)),  # 02:00 becomes 03:00
-        (datetime(2027, 10, 31, 1, 30), datetime(2027, 10, 31, 2, 30)),  # 03:00 becomes 02:00
+        (datetime(2027, 3, 28, 1, 30), 2, datetime(2027, 3, 28, 4, 30)),  # 02:00 becomes 03:00
+        (datetime(2027, 10, 31, 1, 30), 4, datetime(2027, 10, 31, 4, 30)),  # 03:00 becomes 02:00
+        # The end is in the second 02:00-03:00: one hour more, as it could be read as the first one
+        (datetime(2027, 10, 31, 1, 30), 1.5, datetime(2027, 10, 31, 3, 0)),
+        (datetime(2027, 10, 31, 1, 30), 2, datetime(2027, 10, 31, 3, 30)),
+        (datetime(2027, 10, 31, 2, 40), 0.5, datetime(2027, 10, 31, 3, 10)),
+        (datetime(2027, 10, 31, 2, 40), 1, datetime(2027, 10, 31, 3, 40)),
+        # Just before and just after this hour
+        (datetime(2027, 10, 31, 1, 30), 1, datetime(2027, 10, 31, 2, 30)),
+        (datetime(2027, 10, 31, 2, 40), 2, datetime(2027, 10, 31, 3, 40)),
     ],
 )
 async def test_set_device_temperature_keeps_the_duration_when_the_clocks_change(
     fixture: DeviceManagementFixture,
     now: datetime,
+    duration_hours: float,
     expected_end_date: datetime,
 ) -> None:
-    """Test a duration of 2 hours lasts 2 hours, whatever the local time says."""
+    """Test the duration is kept when the clocks change, and never shortened."""
 
     # Given
     fixture.given_time_zone(ZoneInfo("Europe/Paris"))
@@ -131,7 +140,7 @@ async def test_set_device_temperature_keeps_the_duration_when_the_clocks_change(
             device=DeviceDto.from_device(device, manual_setting),
             temperature=22.5,
             mode=DeviceModeEnum.TEMPERATURE,
-            duration_hours=2,
+            duration_hours=duration_hours,
         )
     )
 
