@@ -7,6 +7,7 @@ from pydantic import SecretStr, ValidationError
 
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
+    VoltalisException,
     VoltalisSiteNotFoundException,
     VoltalisValidationException,
 )
@@ -30,6 +31,9 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
     LOGOUT_TIMEOUT = ClientTimeout(total=10)
     # The default one of aiohttp (5 minutes) is longer than the interval between two refreshes
     REQUEST_TIMEOUT = ClientTimeout(total=60)
+    # In seconds. Refused credentials are not sent again at each refresh, which could lock the account. They are after
+    # this delay, in case Voltalis refused them by mistake
+    REFUSED_LOGIN_DELAY = 15 * 60
 
     class Storage(TypedDict):
         """Dict that represent the storage of the client"""
@@ -59,9 +63,12 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         # Lets a login see that a logout happened while it was waiting for its answer
         self.__logout_count = 0
 
-        # Requests refused at the same time share a single login, and its refusal
+        # Requests refused at the same time share a single login, and its failure
         self.__login_lock = asyncio.Lock()
-        self.__refused_login_count = 0
+        self.__failed_login_count = 0
+        self.__login_error: Exception | None = None
+        # Until then, the stored credentials are not sent again (time of the event loop)
+        self.__refused_until = 0.0
 
         self.__logger = logger
 
@@ -163,6 +170,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         )
         if self.__logout_count != logout_count:
             raise HttpClientException("The Voltalis client was logged out during the login")
+        self.__login_error = None
         # Store login data for refreshing token later (maybe hash credentials?)
         self.__storage["username"] = username
         self.__storage["password"] = password
@@ -196,24 +204,32 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         refused_token is the token of the request that needs a new login (None if it had none).
         """
 
-        refused_login_count = self.__refused_login_count
+        failed_login_count = self.__failed_login_count
         async with self.__login_lock:
             current_token = self.__storage["auth_token"]
             if current_token is not None and current_token != refused_token:
                 # Another request logged in while this one was waiting
                 return
-            if self.__refused_login_count != refused_login_count:
-                raise VoltalisAuthenticationException("Invalid username or password")
-
             username = self.__storage["username"]
             password = self.__storage["password"]
             if username is None or password is None:
                 # Not an authentication error: the credentials are not wrong, the client was logged out
                 raise HttpClientException("The Voltalis client is logged out")
+
+            loop = asyncio.get_running_loop()
+            is_refused = isinstance(self.__login_error, VoltalisAuthenticationException)
+            if is_refused and loop.time() < self.__refused_until:
+                raise VoltalisAuthenticationException(str(self.__login_error))
+            if not is_refused and self.__failed_login_count != failed_login_count:
+                # The login failed while this request was waiting: do not send as many logins as waiting requests
+                raise HttpClientException(f"The login failed: {self.__login_error}")
+
             try:
                 await self.login(username=username, password=password, site_id=self.__storage["site_id"])
-            except VoltalisAuthenticationException:
-                self.__refused_login_count += 1
+            except (HttpClientException, VoltalisException) as err:
+                self.__failed_login_count += 1
+                self.__login_error = err
+                self.__refused_until = loop.time() + VoltalisClientAiohttp.REFUSED_LOGIN_DELAY
                 raise
 
     async def send_request(

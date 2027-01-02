@@ -578,6 +578,60 @@ async def test_get_sites_refuses_an_account_without_the_site_keys(
         await fixture.client.get_sites()
 
 
+@pytest.mark.integration
+@pytest.mark.parametrize("status_code,expected_logins", [(401, 1), (429, 2)])
+async def test_a_failed_login_is_shared_and_refused_credentials_are_not_sent_again(
+    fixture: "VoltalisClientFixture", status_code: int, expected_logins: int
+) -> None:
+    """Regression: each waiting request logged in again after a failure, and a wrong password was sent every minute."""
+
+    # Arrange
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.given_unauthorized("/api/expired", "GET")
+    fixture.server.set_request_handler(
+        url="/auth/login",
+        method="POST",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=status_code)
+        ),
+    )
+
+    def get_login_count() -> int:
+        return fixture.server.get_requested_paths().count("/auth/login") - 1
+
+    async def send_requests() -> None:
+        results: list[HttpClientResponse[dict] | BaseException] = await asyncio.gather(
+            *(fixture.client.send_request(url="/api/expired", method="GET") for _ in range(4)), return_exceptions=True
+        )
+        expected_type = VoltalisAuthenticationException if status_code == 401 else HttpClientException
+        assert [type(result) for result in results] == [expected_type] * 4
+
+    # Act & Assert
+    await send_requests()
+    assert get_login_count() == 1
+    await send_requests()
+    assert get_login_count() == expected_logins
+
+
+@pytest.mark.integration
+async def test_refused_credentials_are_tried_again_later(
+    fixture: "VoltalisClientFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voltalis can refuse them by mistake: the client recovers on its own."""
+
+    monkeypatch.setattr(VoltalisClientAiohttp, "REFUSED_LOGIN_DELAY", 0)
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.client.storage["auth_token"] = None
+    fixture.given_login_unauthorized()
+    with pytest.raises(VoltalisAuthenticationException):
+        await fixture.client.send_request(url="/api/account/me", method="GET")
+
+    fixture.given_login_ok()
+    assert (await fixture.client.send_request(url="/api/account/me", method="GET")).status == 200
+
+
 class VoltalisClientFixture(BaseFixture):
     """VoltalisClientAiohttp fixture."""
 

@@ -43,6 +43,9 @@ from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientResponse,
 )
 from custom_components.voltalis.lib.domain.shared.range_model import RangeModel
+from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_subscriber_contract import (
+    VoltalisSubscriberContractDto,
+)
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_stub import (
     VoltalisProviderStub,
 )
@@ -586,6 +589,24 @@ async def test_toggle_program_sends_the_name_that_voltalis_knows(
     )
     assert send_request.await_args is not None
     assert "program.default" in str(send_request.await_args.kwargs)
+
+
+@pytest.mark.integration
+async def test_an_invalid_contract_refuses_the_whole_list(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the current contract, the site would look like a site without contract until the next day."""
+
+    provider = _require_api_provider(fixture)
+    contract = VoltalisSubscriberContractDto.from_energy_contract(EnergyContractBuilder().with_id(1).build())
+    data = [contract.model_dump(mode="json", by_alias=True), {"id": "secret-value"}]
+    monkeypatch.setattr(
+        provider._client, "send_request", AsyncMock(return_value=HttpClientResponse(data=data, status=200, url=""))
+    )
+    with pytest.raises(VoltalisValidationException) as error:
+        await provider.get_energy_contracts()
+    # The values are personal data: they must not be in the logs
+    assert "secret-value" not in str(error.value)
 
 
 PROVIDER_LOGGER = "tests.voltalis.provider"

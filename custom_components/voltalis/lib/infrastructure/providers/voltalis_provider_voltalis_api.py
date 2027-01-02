@@ -84,10 +84,10 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         self.__logger = logger
         self.__invalid_items: dict[str, str] = {}  # Track the invalid items of each list for one-shot logging
 
-    def __parse_list(self, dto: type[TDto], data: object, *, name: str) -> list[TDto]:
+    def __parse_list(self, dto: type[TDto], data: object, *, name: str, is_strict: bool = False) -> list[TDto]:
         """
         Parse the items of a list. An invalid one is left out, so that a value Voltalis adds to one item does not make
-        all the others unavailable. Raise VoltalisValidationException if nothing can be read.
+        all the others unavailable. Raise VoltalisValidationException if nothing can be read, or if is_strict.
         """
 
         if not isinstance(data, list):
@@ -99,10 +99,12 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
             try:
                 items.append(dto.model_validate(item))
             except ValidationError as err:
-                errors.append(f"item {index}: {err}")
+                # Without the values: they are personal data
+                details = err.errors(include_input=False, include_url=False, include_context=False)
+                errors.append(f"item {index}: {details}")
 
         message = "; ".join(errors)
-        if errors and not items:
+        if errors and (is_strict or not items):
             raise VoltalisValidationException(f"Invalid {name}: {message}")
         if errors and self.__invalid_items.get(name) != message:
             self.__logger.warning("Some %s are ignored, as they are invalid: %s", name, message)
@@ -258,7 +260,12 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get energy contracts") from err
 
-        parsed_contracts = self.__parse_list(VoltalisSubscriberContractDto, response.data, name="subscriber contracts")
+        parsed_contracts = self.__parse_list(
+            VoltalisSubscriberContractDto,
+            response.data,
+            name="subscriber contracts",
+            is_strict=True,  # Without the current contract, the site would look like a site without contract
+        )
 
         contracts = {contract.id: contract.to_energy_contract() for contract in parsed_contracts}
         return contracts
