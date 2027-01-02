@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from threading import Event, Thread, current_thread
 from typing import AsyncGenerator
@@ -195,7 +196,8 @@ async def test_send_request_retries_on_401(fixture: "VoltalisClientFixture") -> 
 
     def retry_handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
         calls["count"] += 1
-        if calls["count"] == 1:
+        # Regression: the second request was sent with the old token
+        if config["headers"]["Authorization"] != "Bearer new-token":
             return MockHttpServer.StubResponse(status_code=401, data={"error": "unauthorized"})
         return MockHttpServer.StubResponse(status_code=200, data={"ok": True})
 
@@ -348,6 +350,85 @@ async def test_timeout_raises_http_client_exception(fixture: "VoltalisClientFixt
         thread.join(timeout=5)
 
 
+@pytest.mark.integration
+async def test_send_request_raises_when_the_login_is_no_longer_valid(fixture: "VoltalisClientFixture") -> None:
+    """An expired session that cannot be renewed is an authentication error, not a connection error."""
+
+    # Arrange
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.given_unauthorized("/api/expired", "GET")
+    fixture.given_unauthorized("/auth/login", "POST")
+
+    # Act & Assert
+    with pytest.raises(VoltalisAuthenticationException):
+        await fixture.client.send_request(url="/api/expired", method="GET")
+
+
+@pytest.mark.integration
+async def test_send_request_does_not_log_in_after_a_logout(fixture: "VoltalisClientFixture") -> None:
+    """A request made or still running after the logout must not log in with empty credentials."""
+
+    # Arrange: the logout answers after another request was refused
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.given_unauthorized("/api/expired", "GET")
+    request_refused = Event()
+
+    def logout_handler(body: object, config: dict) -> MockHttpServer.StubResponse:
+        request_refused.wait(timeout=5)
+        return MockHttpServer.StubResponse(status_code=200)
+
+    fixture.server.set_request_handler(
+        url="/auth/logout", method="DELETE", new_request_handler=MockHttpServer.RequestHandler(handle=logout_handler)
+    )
+
+    # Act & Assert
+    logout = asyncio.create_task(fixture.client.logout())
+    await asyncio.sleep(0)
+    with pytest.raises(HttpClientException):
+        await fixture.client.send_request(url="/api/expired", method="GET")
+    request_refused.set()
+    await logout
+    with pytest.raises(HttpClientException, match="logged out"):
+        await fixture.client.send_request(url="/api/expired", method="GET")
+
+    assert fixture.state["login_calls"] == 1
+
+
+@pytest.mark.integration
+async def test_logout_forgets_the_session_when_the_server_does_not_answer(
+    fixture: "VoltalisClientFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The logout gives up after its own timeout, and the session is forgotten anyway."""
+
+    # Arrange
+    monkeypatch.setattr(VoltalisClientAiohttp, "LOGOUT_TIMEOUT", ClientTimeout(total=0.1))
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    client_gave_up = Event()
+    server_threads: list[Thread] = []
+
+    def slow_answer(body: object, config: dict) -> MockHttpServer.StubResponse:
+        server_threads.append(current_thread())
+        client_gave_up.wait(timeout=5)
+        return MockHttpServer.StubResponse(status_code=200)
+
+    fixture.server.set_request_handler(
+        url="/auth/logout", method="DELETE", new_request_handler=MockHttpServer.RequestHandler(handle=slow_answer)
+    )
+
+    # Act & Assert
+    with pytest.raises(HttpClientException, match="Timeout"):
+        await fixture.client.logout()
+    assert all(value is None for value in fixture.client.storage.values())
+
+    # Leave no request running after the test
+    client_gave_up.set()
+    for thread in server_threads:
+        thread.join(timeout=5)
+
+
 class VoltalisClientFixture(BaseFixture):
     """VoltalisClientAiohttp fixture."""
 
@@ -370,6 +451,17 @@ class VoltalisClientFixture(BaseFixture):
         if self.client_session is not None:
             await self.client_session.close()
         self.server.stop_server()
+
+    def given_unauthorized(self, url: str, method: str) -> None:
+        """Make a route answer 401."""
+
+        self.server.set_request_handler(
+            url=url,
+            method=method,
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=401)
+            ),
+        )
 
     def before_each(self) -> None:
         self.server.reset_request_handlers()

@@ -1,7 +1,7 @@
 from logging import Logger
 from typing import Any, TypedDict
 
-from aiohttp import ClientSession
+from aiohttp import ClientSession, ClientTimeout
 from pydantic import SecretStr, ValidationError
 
 from custom_components.voltalis.lib.domain.shared.exceptions import (
@@ -25,6 +25,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
     """
 
     LOGIN_ROUTE = "/auth/login"
+    # A server that does not answer must not hold the unload of the entry
+    LOGOUT_TIMEOUT = ClientTimeout(total=10)
 
     class Storage(TypedDict):
         """Dict that represent the storage of the client"""
@@ -152,14 +154,27 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             return
 
         self.__logger.info("Voltalis logout in progress...")
-        await self.send_request(url="/auth/logout", method="DELETE")
-        self.__logger.info("Logout successful")
-
+        # Forgotten first: a request still running must not log in again
         self.__storage["username"] = None
         self.__storage["password"] = None
+        try:
+            await self.send_request(
+                url="/auth/logout", method="DELETE", can_retry=False, timeout=VoltalisClientAiohttp.LOGOUT_TIMEOUT
+            )
+            self.__logger.info("Logout successful")
+        finally:
+            self.__storage["auth_token"] = None
+            self.__storage["site_id"] = None
 
-        self.__storage["auth_token"] = None
-        self.__storage["site_id"] = None
+    async def __login_again(self) -> None:
+        """Log in with the stored credentials, on the current site."""
+
+        username = self.__storage["username"]
+        password = self.__storage["password"]
+        if username is None or password is None:
+            # Not an authentication error: the credentials are not wrong, the client was logged out
+            raise HttpClientException("The Voltalis client is logged out")
+        await self.login(username=username, password=password, site_id=self.__storage["site_id"])
 
     async def send_request(
         self,
@@ -176,13 +191,9 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         can_retry = kwargs.pop("can_retry", True)
 
         if self.__storage["auth_token"] is None and url != VoltalisClientAiohttp.LOGIN_ROUTE:
-            await self.login(
-                username=self.__storage["username"] or "",
-                password=self.__storage["password"] or SecretStr(""),
-                site_id=self.__storage["site_id"],
-            )
+            await self.__login_again()
 
-        headers = {
+        _headers = {
             **{
                 "content-type": "application/json",
                 "accept": "*/*",
@@ -190,7 +201,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             **(headers or {}),
         }
         if self.__storage["auth_token"] is not None:
-            headers["Authorization"] = f"Bearer {self.__storage['auth_token'].get_secret_value()}"
+            _headers["Authorization"] = f"Bearer {self.__storage['auth_token'].get_secret_value()}"
 
         _url = url
         if self.__storage["site_id"] is not None:
@@ -202,7 +213,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 method=method,
                 body=body,
                 query_params=query_params,
-                headers=headers,
+                headers=_headers,
                 **kwargs,
             )
         except HttpClientException as ex:
@@ -210,20 +221,16 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 raise ex
 
             self.__logger.warning("Authentication failed (401), retrying with new login...")
-            try:
-                await self.login(
-                    username=self.__storage["username"] or "",
-                    password=self.__storage["password"] or SecretStr(""),
-                    site_id=self.__storage["site_id"],
-                )
-            except Exception as login_ex:
-                self.__logger.error("Re-login failed during retry after 401: %s", login_ex)
-            response = await super().send_request(
-                url=_url,
+            # An authentication error is not caught: the user has to give new credentials
+            await self.__login_again()
+            # Built again from the start, to send the new token
+            return await self.send_request(
+                url=url,
                 method=method,
                 body=body,
                 query_params=query_params,
                 headers=headers,
+                can_retry=False,
                 **kwargs,
             )
 

@@ -590,7 +590,7 @@ async def test_device_sensor_icons_follow_their_state(fixture: HomeAssistantFixt
 
 
 @pytest.mark.e2e
-async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture) -> None:
+async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """The programming sensor is a diagnostic entity, disabled by default."""
 
     entity_id = "sensor.heater_1_programming"
@@ -601,11 +601,16 @@ async def test_programming_sensor_once_enabled(fixture: HomeAssistantFixture) ->
     registry.async_update_entity(entity_id, disabled_by=None)
     await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
     await fixture.hass.async_block_till_done()
-    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_coordinator)
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
 
     state = fixture.get_entity_state(entity_id)
     assert state.state == "manual"
     assert state.attributes["icon"] == PROGRAMMING_ICONS["manual"]
+
+    monkeypatch.setattr(coordinator, "_get_data", AsyncMock(side_effect=VoltalisConnectionException("API down")))
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
 
 
 @pytest.mark.e2e
@@ -631,9 +636,15 @@ async def test_health_status_icon_changes_with_the_status(fixture: HomeAssistant
     [
         ("sensor.voltalis_live_power", "live_power_coordinator"),
         ("sensor.voltalis_daily_energy", "device_energy_daily_coordinator"),
+        ("sensor.heater_1_daily_energy", "device_energy_daily_coordinator"),
+        ("sensor.heater_1_health_status", "device_health_coordinator"),
+        ("sensor.contract_1_3_kva_peak_off_peak_subscribed_power", "energy_contract_coordinator"),
+        ("sensor.contract_1_3_kva_peak_off_peak_kwh_peak_price", "energy_contract_coordinator"),
+        ("sensor.contract_1_3_kva_peak_off_peak_kwh_current_price", "energy_contract_coordinator"),
+        ("sensor.contract_1_3_kva_peak_off_peak_current_tariff", "energy_contract_coordinator"),
     ],
 )
-async def test_system_sensor_becomes_unavailable_when_the_api_fails(
+async def test_sensor_becomes_unavailable_when_the_api_fails(
     fixture: HomeAssistantFixture,
     monkeypatch: pytest.MonkeyPatch,
     entity_id: str,
@@ -697,6 +708,32 @@ async def test_live_power_is_retried_when_its_setup_refresh_fails(
     await wait(VoltalisLivePowerCoordinator.RETRY_DELAY + timedelta(seconds=1))
     assert request_count == 1
     assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+@pytest.mark.parametrize("has_same_prices", [False, True])
+async def test_current_tariff_icons_follow_the_tariff(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory, has_same_prices: bool
+) -> None:
+    """Regression: the icons stayed the ones computed at startup, or when both tariffs have the same price."""
+
+    if has_same_prices:
+        contract = fixture.voltalis_server.get_storage()["energy_contracts"][1]
+        prices = contract.prices.model_copy(update={"kwh_peak": 0.2, "kwh_off_peak": 0.2})
+        fixture.voltalis_server.given_energy_contracts([contract.model_copy(update={"prices": prices})])
+        coordinator = fixture.get_home_assistant_voltalis_module().energy_contract_coordinator
+        await fixture.async_refresh_coordinator(coordinator)
+
+    async def get_icons(hour: int) -> list[str]:
+        # The off-peak hours are from 20:00 to 06:00
+        freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=hour, minute=0, second=0, microsecond=0))
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+        return [
+            fixture.get_entity_state(f"sensor.contract_1_3_kva_peak_off_peak_{name}").attributes["icon"]
+            for name in ["current_tariff", "kwh_current_price"]
+        ]
+
+    assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
+    assert await get_icons(21) == ["mdi:sort-calendar-ascending", "mdi:gauge-low"]
+    assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
 
 
 # We can't use the module-level because of the hass fixture scope

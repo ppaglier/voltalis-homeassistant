@@ -50,13 +50,10 @@ class VoltalisDeviceHealthStatusSensor(VoltalisDeviceEntity, SensorEntity):  # p
         device_health = self._voltalis_module.device_health_coordinator.data.get(self._device.id)
         if device_health is None:
             self._voltalis_module.logger.warning("Health data for device %s is None", self._device.id)
+            super()._handle_coordinator_update()
             return
 
-        new_value = device_health.status
-        if new_value is None or self._attr_native_value == new_value:
-            return
-
-        self._attr_native_value = new_value
+        self._attr_native_value = device_health.status
         # The base class invalidates cached properties (such as the icon), then writes the state
         super()._handle_coordinator_update()
 

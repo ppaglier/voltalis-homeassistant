@@ -17,7 +17,6 @@ from custom_components.voltalis.lib.domain.energy_contracts.live_power import Li
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
-from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClient
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_device import (
     VOLTALIS_DEVICE_MODE_MAPPING,
     VoltalisDeviceDto,
@@ -72,7 +71,7 @@ class MockVoltalisServer:
         self.__voltalis_api.stop_server()
         await self.__client_session.close()
 
-    def get_client(self, *, logger: logging.Logger | None = None) -> HttpClient:
+    def get_client(self, *, logger: logging.Logger | None = None) -> VoltalisClientAiohttp:
         """Returns the HTTP client of the mocked server"""
 
         if not self.__voltalis_api.is_server_running():
@@ -194,6 +193,17 @@ class MockVoltalisServer:
             method="DELETE",
             new_request_handler=MockHttpServer.RequestHandler(
                 handle=lambda body, config: MockHttpServer.StubResponse(status_code=200)
+            ),
+        )
+
+    def given_logout_failure(self) -> None:
+        """Make the logout fail, as if Voltalis was down."""
+
+        self.__voltalis_api.set_request_handler(
+            url="/auth/logout",
+            method="DELETE",
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=503)
             ),
         )
 

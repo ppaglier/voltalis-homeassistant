@@ -4,7 +4,6 @@ from typing import Callable
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.const import CURRENCY_EURO, UnitOfEnergy
 from homeassistant.helpers.event import async_track_time_change
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
     VoltalisEnergyContractEntity,
@@ -44,7 +43,7 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         self.__current_mode: EnergyContractCurrentTariffEnum | None = None
         self.__unsub: Callable | None = None
 
-    @cached_property
+    @property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
         current = self.__current_mode
@@ -77,15 +76,18 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             )
         )
 
+        has_new_mode = self.__current_mode != current_mode
         self.__current_mode = current_mode
 
-        if new_value is None or self._attr_native_value == new_value:
+        if new_value is None or (self._attr_native_value == new_value and not has_new_mode):
             return
 
         self._attr_native_value = new_value
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
         # Start periodic updates every minute
         self.__unsub = async_track_time_change(
             self.hass,
@@ -99,6 +101,7 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         if self.__unsub:
             self.__unsub()
             self.__unsub = None
+        await super().async_will_remove_from_hass()
 
     # ------------------------------------------------------------------
     # Availability handling override

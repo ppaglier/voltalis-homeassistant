@@ -2,7 +2,6 @@ from abc import abstractmethod
 from datetime import timedelta
 from typing import TypeVar
 
-from homeassistant import config_entries
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -49,16 +48,8 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
 
         if isinstance(err, VoltalisAuthenticationException):
             self.logger.error("Voltalis authentication failed: %s", err)
-            self.hass.async_create_task(
-                self.hass.config_entries.flow.async_init(
-                    self._voltalis_module.entry.domain,
-                    context={
-                        "source": config_entries.SOURCE_REAUTH,
-                        "entry_id": self._voltalis_module.entry.entry_id,
-                    },
-                    data=self._voltalis_module.entry.data,
-                )
-            )
+            # Starts a single flow, even if every coordinator gets the error
+            self._voltalis_module.entry.async_start_reauth(self.hass)
             return UpdateFailed("Authentication failed")
 
         if isinstance(err, VoltalisConnectionException):

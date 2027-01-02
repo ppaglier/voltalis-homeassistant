@@ -3,7 +3,6 @@ from typing import Callable
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.helpers.event import async_track_time_change
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
     VoltalisEnergyContractEntity,
@@ -37,7 +36,7 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         self.__date_provider = self._voltalis_module.date_provider
         self.__unsub: Callable | None = None
 
-    @cached_property
+    @property
     def icon(self) -> str:
         """Return the icon to use for this entity."""
         current = self.native_value
@@ -70,6 +69,8 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
         # Start periodic updates every minute
         self.__unsub = async_track_time_change(
             self.hass,
@@ -83,6 +84,7 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         if self.__unsub:
             self.__unsub()
             self.__unsub = None
+        await super().async_will_remove_from_hass()
 
     # ------------------------------------------------------------------
     # Availability handling override

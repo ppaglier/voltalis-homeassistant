@@ -1,13 +1,17 @@
 """E2E tests for the Voltalis integration initialization."""
 
 from collections.abc import AsyncGenerator
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import CONF_DEFAULT_TEMP, DOMAIN
+from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 
 
 @pytest.mark.e2e
@@ -115,6 +119,73 @@ async def test_options_flow_reloads_the_entry(fixture: HomeAssistantFixture) -> 
     assert entry.options[CONF_DEFAULT_TEMP] == 19.5
     # A new module is built at each setup
     assert entry.runtime_data.voltalis_home_assistant_module is not module_before
+
+
+@pytest.mark.e2e
+async def test_integration_unload_when_the_logout_fails(fixture: HomeAssistantFixture) -> None:
+    """Regression: a failed logout left the entry unusable until Home Assistant restarted."""
+
+    entry = fixture.get_config_entry()
+    fixture.voltalis_server.given_logout_failure()
+
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state.name == "NOT_LOADED"
+
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state.name == "LOADED"
+
+
+@pytest.mark.e2e
+async def test_a_refresh_still_running_after_the_unload_does_not_start_reauth(fixture: HomeAssistantFixture) -> None:
+    """Regression: its next request logged in with empty credentials, which looked like a wrong password."""
+
+    entry = fixture.get_config_entry()
+    coordinator = entry.runtime_data.voltalis_home_assistant_module.device_coordinator
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    fixture.voltalis_server.given_login_failure("invalid_auth")
+    paths = list(fixture.voltalis_server.get_requested_paths())
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    await fixture.hass.async_block_till_done()
+
+    assert fixture.voltalis_server.get_requested_paths() == paths
+    assert not fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
+@pytest.mark.e2e
+async def test_no_refresh_starts_during_the_logout(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The coordinators are stopped before the logout (Home Assistant only stops them at the end of the unload)."""
+
+    entry = fixture.get_config_entry()
+    coordinator = entry.runtime_data.voltalis_home_assistant_module.device_coordinator
+    get_data = AsyncMock(return_value={})
+    monkeypatch.setattr(coordinator, "_get_data", get_data)
+
+    async def logout_with_a_refresh(_: VoltalisClientAiohttp) -> None:
+        await coordinator.async_refresh()
+
+    monkeypatch.setattr(VoltalisClientAiohttp, "logout", logout_with_a_refresh)
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+
+    get_data.assert_not_called()
+
+
+@pytest.mark.e2e
+async def test_a_password_changed_on_voltalis_starts_reauth(fixture: HomeAssistantFixture) -> None:
+    """Regression: an expired session with a wrong password was taken for a connection error."""
+
+    module = fixture.get_home_assistant_voltalis_module()
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=401)
+    fixture.voltalis_server.given_login_failure("invalid_auth")
+
+    await fixture.async_refresh_coordinator(module.live_power_coordinator)
+    await fixture.async_refresh_coordinator(module.live_power_coordinator)
+
+    flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["context"].get("source") for flow in flows] == [SOURCE_REAUTH]
 
 
 # We can't use the module-level because of the hass fixture scope

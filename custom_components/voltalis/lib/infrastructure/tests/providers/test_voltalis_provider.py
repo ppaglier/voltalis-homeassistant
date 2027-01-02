@@ -4,6 +4,7 @@ from typing import AsyncGenerator, TypeAlias
 
 import pytest
 import pytest_asyncio
+from pydantic import SecretStr
 
 from custom_components.voltalis.lib.domain.devices_management.climates.manual_setting import (
     ManualSetting,
@@ -715,9 +716,11 @@ class VoltalisProviderFixture(BaseFixture):
         if provider_type == VoltalisProviderVoltalisApi:
             self.voltalis_server = MockVoltalisServer()
             await self.voltalis_server.start_server()
-            return VoltalisProviderVoltalisApi(
-                http_client=self.voltalis_server.get_client(), logger=logging.getLogger(PROVIDER_LOGGER)
-            )
+            client = self.voltalis_server.get_client()
+            # The first request logs in with them
+            client.storage["username"] = "user"
+            client.storage["password"] = SecretStr("pass")
+            return VoltalisProviderVoltalisApi(http_client=client, logger=logging.getLogger(PROVIDER_LOGGER))
 
         raise ValueError("Unknown provider type")
 

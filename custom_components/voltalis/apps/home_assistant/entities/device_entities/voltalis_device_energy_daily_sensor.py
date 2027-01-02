@@ -46,6 +46,7 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
             self._voltalis_module.logger.warning(
                 "Daily energy %s data for device %s is None", self.__sensor_type, self._device.id
             )
+            super()._handle_coordinator_update()
             return
 
         new_value = sum(
@@ -61,11 +62,9 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
             ],
             0.0,
         )
-        if self.native_value == new_value:
-            return
-
         self._attr_native_value = new_value
-        self.async_write_ha_state()
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override

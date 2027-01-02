@@ -41,10 +41,11 @@ class VoltalisDeviceSwitch(VoltalisDeviceEntity, SwitchEntity):  # pyright: igno
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         if device is None:
             self._voltalis_module.logger.warning("Device %s not found in coordinator data", self._device.id)
+            super()._handle_coordinator_update()
             return
 
         self._attr_is_on = device.programming.is_on
-        self.async_write_ha_state()
+        super()._handle_coordinator_update()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""

@@ -133,7 +133,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
 6. remove devices that have no entities left;
 7. start the statistics publisher. It catches up in the background, importing a year of history when no statistic exists yet.
 
-Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinator timers, log out. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
+Unload runs in reverse: stop the publisher (cancelling a running update), unload the platforms, stop the coordinators, log out. A failed logout does not prevent the unload, and a logged out client never logs in again by itself. A change in the options reloads the entry (`OptionsFlowWithReload`), and so do the reconfigure and reauth steps (`async_update_reload_and_abort`): the integration has no update listener.
 
 Each entry has its own logger, `custom_components.voltalis.{entry_id}`, at the level of its `log_level` option (set in
 `VoltalisHomeAssistantModule`). It is injected in the HTTP client, the provider, the handlers and the coordinators: do
@@ -153,7 +153,7 @@ They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and r
 
 The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot.
 
-`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
+`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
 
 ### Entities
 

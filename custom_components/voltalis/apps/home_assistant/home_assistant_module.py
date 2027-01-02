@@ -58,6 +58,7 @@ from custom_components.voltalis.const import (
 )
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
+    VoltalisException,
     VoltalisSiteNotFoundException,
     VoltalisValidationException,
 )
@@ -235,9 +236,9 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # Finally, close the client session
         try:
             await self._voltalis_client.logout()
-        except RuntimeError:
-            # Session might already be closed, this is acceptable during cleanup
-            pass
+        except (RuntimeError, TimeoutError, HttpClientException, VoltalisException) as err:
+            # The session may be closed, or Voltalis unreachable: a failed logout must not prevent the unload
+            self.logger.info("Voltalis logout failed: %s", err)
 
         return unload_ok
 
@@ -252,7 +253,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.programs_coordinator = VoltalisProgramCoordinator(entry=self.entry)
 
         # Do first refresh for regular coordinators
-        arr: list[BaseVoltalisCoordinator] = [
+        self.__coordinators: list[BaseVoltalisCoordinator] = [
             self.device_coordinator,
             self.device_health_coordinator,
             self.device_energy_daily_coordinator,
@@ -261,7 +262,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             self.programs_coordinator,
         ]
 
-        await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in arr))
+        await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in self.__coordinators))
 
         # For energy, start time-based scheduling after initial refresh
         self.device_energy_daily_coordinator.start_time_tracking()
@@ -273,6 +274,10 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # Stop time tracking for energy coordinators
         self.device_energy_daily_coordinator.stop_time_tracking()
         self.live_power_coordinator.stop_time_tracking()
+
+        # No refresh may start once the client is logged out
+        for coordinator in self.__coordinators:
+            await coordinator.async_shutdown()
 
     def __load_publishers(self) -> None:
         """Set up all publishers."""

@@ -2,11 +2,10 @@
 
 import logging
 from types import SimpleNamespace
-from typing import Any, cast
-from unittest.mock import AsyncMock
+from typing import cast
+from unittest.mock import Mock
 
 import pytest
-from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed, UpdateFailedUnreachable
 
@@ -41,7 +40,7 @@ class FakeVoltalisCoordinator(BaseVoltalisCoordinator[str]):
 def coordinator(hass: HomeAssistant) -> FakeVoltalisCoordinator:
     """Coordinator wired to a minimal config entry."""
 
-    config_entry = SimpleNamespace(domain="voltalis", entry_id="entry-1", data={"username": "user"})
+    config_entry = SimpleNamespace(async_start_reauth=Mock())
     module = SimpleNamespace(hass=hass, logger=LOGGER, entry=config_entry)
     entry = SimpleNamespace(runtime_data=SimpleNamespace(voltalis_home_assistant_module=module))
     return FakeVoltalisCoordinator(cast(VoltalisConfigEntry, entry))
@@ -106,22 +105,14 @@ async def test_a_connection_error_is_logged_at_info_level(
 async def test_an_authentication_error_starts_the_reauthentication(
     hass: HomeAssistant,
     coordinator: FakeVoltalisCoordinator,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Expired credentials ask the user to sign in again, once."""
 
-    async_init = AsyncMock()
-    monkeypatch.setattr(hass.config_entries.flow, "async_init", async_init)
     coordinator.next_result = VoltalisAuthenticationException("expired")
 
     with pytest.raises(UpdateFailed, match="Authentication failed"):
         await coordinator._async_update_data()
     with pytest.raises(UpdateFailed, match="Voltalis API unavailable"):
         await coordinator._async_update_data()
-    await hass.async_block_till_done()
 
-    async_init.assert_called_once()
-    args: Any = async_init.call_args
-    assert args.args == ("voltalis",)
-    assert args.kwargs["context"] == {"source": config_entries.SOURCE_REAUTH, "entry_id": "entry-1"}
-    assert args.kwargs["data"] == {"username": "user"}
+    cast(Mock, coordinator._voltalis_module.entry.async_start_reauth).assert_called_once_with(hass)
