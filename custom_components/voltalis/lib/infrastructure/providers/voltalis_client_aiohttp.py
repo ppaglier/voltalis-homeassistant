@@ -171,7 +171,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         if self.__logout_count != logout_count:
             raise HttpClientException("The Voltalis client was logged out during the login")
         self.__login_error = None
-        # Store login data for refreshing token later (maybe hash credentials?)
+        # Store login data for refreshing token later
         self.__storage["username"] = username
         self.__storage["password"] = password
 

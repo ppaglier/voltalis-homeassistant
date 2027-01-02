@@ -97,7 +97,7 @@ Three other choices complete the picture:
   reads Home Assistant's time zone at every call, because the one of the system can differ (a container is often in
   UTC). Add a duration in UTC and convert the result with `to_local()`, so that it stays right when the clocks change.
 
-Every model has a builder, except the small `LivePower` and `EnergyRecord` (`DeviceBuilder().with_id(1).build()`) that tests use to create data.
+Every model has a builder that tests use to create data, for example `DeviceBuilder().with_id(1).build()`. Only the small `LivePower` and `EnergyRecord` have none.
 
 **Application.** One handler per use case, with a `handle(...)` method. Handlers come in three kinds:
 
