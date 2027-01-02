@@ -190,7 +190,6 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
             else:
                 before_away_mode_operation = self.__current_operation
 
-            was_off = self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
             was_forced_off = self.__is_forced_off
             is_accepted = False
             try:
@@ -201,7 +200,7 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
                 # Voltalis may have accepted a request that failed: the refreshed data tell it. If they are missing too,
                 # the next ones end the away mode if it was not accepted
                 if not self.coordinator.last_update_success:
-                    is_accepted = is_accepted or not was_off
+                    is_accepted = is_accepted or not was_forced_off
                 elif self.__is_forced_off and not was_forced_off:
                     is_accepted = True
                 if is_accepted:

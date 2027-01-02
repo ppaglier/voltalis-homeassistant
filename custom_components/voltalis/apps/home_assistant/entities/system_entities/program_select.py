@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterable
 
 from homeassistant.components.select import SelectEntity
@@ -23,6 +24,7 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
         """Initialize the program select entity."""
 
         super().__init__(entry, entry.runtime_data.voltalis_home_assistant_module.programs_coordinator)
+        self.__change_lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
     # Availability handling
@@ -85,9 +87,11 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
         await self._voltalis_module.running_actions.async_run(self.__async_select_option(option))
 
     async def __async_select_option(self, option: str) -> None:
-        new_program = self._get_program_by_name(option)
-        async with self._async_voltalis_action():
-            await self._voltalis_module.set_program_handler.handle(
-                new_program=new_program,
-                enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
-            )
+        # A cancelled change goes on: the next one must know which program it enabled
+        async with self.__change_lock:
+            new_program = self._get_program_by_name(option)
+            async with self._async_voltalis_action():
+                await self._voltalis_module.set_program_handler.handle(
+                    new_program=new_program,
+                    enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
+                )

@@ -408,6 +408,49 @@ async def test_select_program_finishes_an_interrupted_change(
     assert fixture.get_entity_state("select.voltalis_program").state == "Night"
 
 
+@pytest.mark.e2e
+async def test_select_program_after_an_interrupted_change(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the second change did not disable the program of the interrupted one."""
+
+    builder = ProgramBuilder().with_type(ProgramTypeEnum.USER)
+    fixture.voltalis_server.given_programs(
+        [
+            builder.with_id(1).with_name("A").with_enabled(True).build(),
+            builder.with_id(2).with_name("B").with_enabled(False).build(),
+            builder.with_id(3).with_name("C").with_enabled(False).build(),
+        ]
+    )
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await coordinator.async_refresh()
+    toggle_program = VoltalisProviderVoltalisApi.toggle_program
+    started, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_toggle_program(provider: VoltalisProviderVoltalisApi, program: Program) -> None:
+        started.set()
+        await answered.wait()
+        await toggle_program(provider, program)
+
+    async def select(option: str) -> None:
+        await fixture.hass.services.async_call(
+            SELECT_DOMAIN,
+            SERVICE_SELECT_OPTION,
+            {ATTR_ENTITY_ID: "select.voltalis_program", ATTR_OPTION: option},
+            blocking=True,
+        )
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "toggle_program", slow_toggle_program)
+    first = asyncio.create_task(select("B"))
+    await started.wait()
+    first.cancel()
+    second = asyncio.create_task(select("C"))
+    await asyncio.sleep(0.05)
+    answered.set()
+    await second
+    assert [program.name for program in coordinator.data.values() if program.enabled] == ["C"]
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

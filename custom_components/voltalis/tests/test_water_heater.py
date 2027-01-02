@@ -516,6 +516,40 @@ async def test_water_heater_action_queued_during_a_reload_is_refused(
     assert (state.state, state.attributes[ATTR_AWAY_MODE]) == (("on", "off") if is_refused else ("off", "on"))
 
 
+@pytest.mark.e2e
+async def test_water_heater_away_mode_when_nothing_answers(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: accepted while the planning had turned the heater off, it ended with a permanent "off"."""
+
+    entity_id = "water_heater.water_heater_1"
+    module = fixture.get_home_assistant_voltalis_module()
+    coordinator = module.device_coordinator
+    device_id, device = next((id, device) for id, device in coordinator.data.items() if device.name == "Water Heater 1")
+    programming = device.programming.model_copy(update={"prog_type": ProgramTypeEnum.USER, "is_on": False})
+    coordinator.async_set_updated_data(
+        {**coordinator.data, device_id: device.model_copy(update={"programming": programming})}
+    )
+    handle = module.set_water_heater_operation_handler.handle
+
+    async def handle_without_answer(command: SetWaterHeaterOperationCommand) -> None:
+        await handle(command)
+        raise VoltalisConnectionException("timeout")
+
+    with monkeypatch.context() as context:
+        context.setattr(module.set_water_heater_operation_handler, "handle", handle_without_answer)
+        context.setattr(
+            module.get_devices_handler, "handle", AsyncMock(side_effect=VoltalisConnectionException("timeout"))
+        )
+        with pytest.raises(HomeAssistantError):
+            await fixture.async_call_service(
+                WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: True}
+            )
+    await coordinator.async_refresh()
+    await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: False})
+    assert fixture.get_entity_state(entity_id).state == WaterHeaterCurrentOperationEnum.AUTO.value
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

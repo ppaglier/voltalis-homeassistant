@@ -9,9 +9,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.water_heater.const import DOMAIN as WATER_HEATER_DOMAIN
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP, SERVICE_TURN_OFF, STATE_UNAVAILABLE, Platform
+from homeassistant.core import HassJob, HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
@@ -401,6 +402,21 @@ async def test_the_shutdown_waits_for_the_running_actions(fixture: HomeAssistant
     await caller
     await stop
     assert stored == [True, False]
+
+
+@pytest.mark.e2e
+async def test_an_action_triggered_by_the_shutdown_is_sent(fixture: HomeAssistantFixture) -> None:
+    """Regression: an automation triggered by the shutdown could not turn off the water heater."""
+
+    async def turn_off() -> None:
+        await fixture.hass.services.async_call(
+            WATER_HEATER_DOMAIN, SERVICE_TURN_OFF, {ATTR_ENTITY_ID: "water_heater.water_heater_1"}, blocking=True
+        )
+
+    # Like the trigger of Home Assistant
+    fixture.hass.async_add_shutdown_job(HassJob(turn_off))
+    await fixture.hass.async_stop(force=True)
+    assert fixture.voltalis_server.get_storage()["manual_settings"][3].is_on is False
 
 
 # We can't use the module-level because of the hass fixture scope

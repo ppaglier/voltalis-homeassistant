@@ -37,9 +37,14 @@ class RunningActions:
         await asyncio.wait({task})
         return task.result()
 
-    async def async_close(self) -> None:
-        """Wait for the end of the running actions, then refuse the next ones."""
+    async def async_wait(self) -> None:
+        """Wait for the end of the running actions."""
 
         while self._tasks:
             await asyncio.wait(set(self._tasks))
+
+    async def async_close(self) -> None:
+        """Wait for the end of the running actions, then refuse the next ones."""
+
+        await self.async_wait()
         self.is_closed = True

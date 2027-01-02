@@ -139,8 +139,9 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.hass = hass
         self.running_actions = RunningActions(self.hass)
         self.entry = entry
-        # Home Assistant does not unload the entries when it stops
-        entry.async_on_unload(hass.async_add_shutdown_job(HassJob(self.running_actions.async_close)))
+        # Home Assistant does not unload the entries when it stops. The next actions are not refused: an automation can
+        # be triggered by the shutdown
+        entry.async_on_unload(hass.async_add_shutdown_job(HassJob(self.running_actions.async_wait)))
 
         self.hass.data.setdefault(DOMAIN, {})
 
