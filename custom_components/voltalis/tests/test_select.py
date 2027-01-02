@@ -13,6 +13,7 @@ from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 PRESET_ICONS = {
     "comfort": "mdi:home-thermometer",
@@ -272,6 +273,44 @@ async def test_select_program_disables_every_other_program(fixture: HomeAssistan
     assert fixture.get_entity_state(entity_id).state == option
     enabled_names = [program.name for program in coordinator.data.values() if program.enabled]
     assert enabled_names == ([] if option == "internal_program-none" else [option])
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "unreachable_program_id,expected_state",
+    [
+        (1, "Morning Program"),  # Nothing changed
+        (2, "internal_program-none"),  # Only the first program was disabled
+    ],
+)
+async def test_select_program_shows_the_real_state_after_a_failure(
+    fixture: HomeAssistantFixture, unreachable_program_id: int, expected_state: str
+) -> None:
+    """A failed change is followed by a refresh, and can be tried again."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(2).with_name("Evening Program").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    fixture.voltalis_server.given_unreachable_programs({unreachable_program_id})
+    with pytest.raises(VoltalisConnectionException):
+        await fixture.async_call_service(
+            SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"}
+        )
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state(entity_id).state == expected_state
+
+    fixture.voltalis_server.given_unreachable_programs(set())
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"})
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).state == "Evening Program"
+    assert [program.id for program in coordinator.data.values() if program.enabled] == [2]
 
 
 # We can't use the module-level because of the hass fixture scope

@@ -16,6 +16,7 @@ from custom_components.voltalis.lib.domain.energy_contracts.energy_contract impo
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClient
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_device import (
     VOLTALIS_DEVICE_MODE_MAPPING,
@@ -430,6 +431,11 @@ class MockVoltalisServer:
             ),
         )
 
+    def given_unreachable_programs(self, program_ids: set[int]) -> None:
+        """Make the changes of these programs fail."""
+
+        self.__voltalis_provider.set_unreachable_programs(program_ids)
+
     def given_programs(self, programs: list[Program]) -> None:
         self.__voltalis_provider.set_programs(programs)
 
@@ -482,7 +488,10 @@ class MockVoltalisServer:
                     ProgramTypeEnum.QUICK if quick_setting else ProgramTypeEnum.USER
                 )
 
-                await self.__voltalis_provider.toggle_program(program_update)
+                try:
+                    await self.__voltalis_provider.toggle_program(program_update)
+                except VoltalisConnectionException:
+                    return MockHttpServer.StubResponse(status_code=503)
 
                 return MockHttpServer.StubResponse(
                     status_code=200,

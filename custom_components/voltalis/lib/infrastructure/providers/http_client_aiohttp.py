@@ -105,3 +105,8 @@ class HttpClientAiohttp(HttpClient):
             return await self._from_response(response=response)
         except (ClientConnectorError, ClientError, ClientResponseError) as e:
             raise self._from_exception(exception=e) from e
+        except TimeoutError as e:
+            # The total timeout of aiohttp is not a ClientError, and has no message
+            raise HttpClientException(
+                message=f"Timeout during {method} {full_url}", request={"url": full_url, "method": method}
+            ) from e

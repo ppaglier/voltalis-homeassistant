@@ -1,9 +1,10 @@
 import logging
+from threading import Event, Thread, current_thread
 from typing import AsyncGenerator
 
 import pytest
 import pytest_asyncio
-from aiohttp import ClientSession
+from aiohttp import ClientSession, ClientTimeout
 from pydantic import SecretStr
 
 from custom_components.voltalis.lib.domain.shared.exceptions import (
@@ -315,6 +316,36 @@ async def test_http_exception_does_not_keep_the_bearer_token(fixture: "VoltalisC
     headers = exc_info.value.request["headers"]
     assert headers["Authorization"] == "***"
     assert "secret-token" not in str(exc_info.value.request)
+
+
+@pytest.mark.integration
+async def test_timeout_raises_http_client_exception(fixture: "VoltalisClientFixture") -> None:
+    """Test the total timeout is a connection error like the others."""
+
+    # Arrange
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+
+    client_gave_up = Event()
+    server_threads: list[Thread] = []
+
+    def slow_answer(body: object, config: dict) -> MockHttpServer.StubResponse:
+        server_threads.append(current_thread())
+        client_gave_up.wait(timeout=5)
+        return MockHttpServer.StubResponse(status_code=200)
+
+    fixture.server.set_request_handler(
+        url="/api/slow", method="GET", new_request_handler=MockHttpServer.RequestHandler(handle=slow_answer)
+    )
+
+    # Act & Assert
+    with pytest.raises(HttpClientException, match="Timeout during GET .*/api/slow"):
+        await fixture.client.send_request(url="/api/slow", method="GET", timeout=ClientTimeout(total=0.1))
+
+    # Leave no request running after the test
+    client_gave_up.set()
+    for thread in server_threads:
+        thread.join(timeout=5)
 
 
 class VoltalisClientFixture(BaseFixture):

@@ -35,6 +35,11 @@ class ProgramsManagementFixture(BaseFixture):
 
         self.voltalis_provider.set_programs(programs)
 
+    def given_unreachable_programs(self, program_ids: set[int]) -> None:
+        """Make the changes of these programs fail."""
+
+        self.voltalis_provider.set_unreachable_programs(program_ids)
+
     # ------------------------------------------------------------
     # Assertions
     # ------------------------------------------------------------

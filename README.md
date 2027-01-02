@@ -89,12 +89,13 @@ Before installing this integration, you need:
 <details>
   <summary>Click to show installation instructions</summary>
 
-  1. In Home Assistant (2026.11+), go to **Settings** > **Marketplace**
-  2. Click on the **⋮** menu in the top-right corner and select **Custom repositories** (if not yet listed in the default catalog)
-  3. Add this repository URL: `https://github.com/ppaglier/voltalis-homeassistant`
-  4. Set category to **Integration**
-  5. Search for "Voltalis" in the Marketplace and click **Install**
-  6. Restart Home Assistant
+  1. In Home Assistant, go to **Settings** > **Marketplace**
+  2. If the integration is not yet listed in the default catalog, connect your GitHub account to the Marketplace (Home Assistant requires it to add a custom repository)
+  3. Click on the **⋮** menu in the top-right corner and select **Custom repositories**
+  4. Add this repository URL: `https://github.com/ppaglier/voltalis-homeassistant`
+  5. Set category to **Integration**
+  6. Search for "Voltalis" in the Marketplace and click **Install**
+  7. Restart Home Assistant
 </details>
 
 ### Installation via HACS (Legacy)

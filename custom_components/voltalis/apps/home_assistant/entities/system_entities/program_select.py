@@ -75,10 +75,12 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
         """Change the selected program mode."""
 
         new_program = self._get_program_by_name(option)
-        await self._voltalis_module.set_program_handler.handle(
-            new_program=new_program,
-            enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
-        )
-
-        self._attr_current_option = new_program.name if new_program else self.__none_program_option
-        await self.coordinator.async_request_refresh()
+        try:
+            await self._voltalis_module.set_program_handler.handle(
+                new_program=new_program,
+                enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
+            )
+            self._attr_current_option = new_program.name if new_program else self.__none_program_option
+        finally:
+            # Also after a failure: some of the programs may have changed
+            await self.coordinator.async_request_refresh()

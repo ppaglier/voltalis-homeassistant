@@ -7,6 +7,7 @@ from custom_components.voltalis.lib.domain.programs_management.programs.program_
     ProgramBuilder,
 )
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 
 @pytest.mark.unit
@@ -98,6 +99,42 @@ async def test_set_program_disables_every_other_program(
         {
             program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id in expected_enabled_ids).build()
             for program_id in [1, 2, 3]
+        }
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("unreachable_program_id", [1, 2])
+async def test_set_program_can_be_tried_again_after_a_failure(
+    fixture: ProgramsManagementFixture,
+    unreachable_program_id: int,
+) -> None:
+    """Test a failed change is not taken for a done one: the same programs are used for the second try."""
+
+    # Given
+    programs = {
+        program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id == 1).build() for program_id in [1, 2]
+    }
+    fixture.given_programs(list(programs.values()))
+
+    async def set_program() -> None:
+        await fixture.set_program_handler.handle(
+            new_program=programs[2],
+            enabled_programs=[program for program in programs.values() if program.enabled],
+        )
+
+    # When
+    fixture.given_unreachable_programs({unreachable_program_id})
+    with pytest.raises(VoltalisConnectionException):
+        await set_program()
+    fixture.given_unreachable_programs(set())
+    await set_program()
+
+    # Then
+    fixture.then_programs_should_be(
+        {
+            program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id == 2).build()
+            for program_id in [1, 2]
         }
     )
 

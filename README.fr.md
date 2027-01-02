@@ -85,12 +85,13 @@ Avant d'installer cette intégration, vous avez besoin de :
 <details>
   <summary>Cliquez pour afficher les instructions d'installation</summary>
 
-  1. Dans Home Assistant (2026.11+), allez dans **Paramètres** > **Marketplace**
-  2. Cliquez sur le menu **⋮** en haut à droite et sélectionnez **Dépôts personnalisés** (si l'intégration n'est pas encore dans le catalogue par défaut)
-  3. Ajoutez cette URL de dépôt : `https://github.com/ppaglier/voltalis-homeassistant`
-  4. Définissez la catégorie sur **Intégration**
-  5. Recherchez « Voltalis » dans le Marketplace et cliquez sur **Installer**
-  6. Redémarrez Home Assistant
+  1. Dans Home Assistant, allez dans **Paramètres** > **Marketplace**
+  2. Si l'intégration n'est pas encore dans le catalogue par défaut, connectez votre compte GitHub au Marketplace (Home Assistant l'exige pour ajouter un dépôt personnalisé)
+  3. Cliquez sur le menu **⋮** en haut à droite et sélectionnez **Dépôts personnalisés**
+  4. Ajoutez cette URL de dépôt : `https://github.com/ppaglier/voltalis-homeassistant`
+  5. Définissez la catégorie sur **Intégration**
+  6. Recherchez « Voltalis » dans le Marketplace et cliquez sur **Installer**
+  7. Redémarrez Home Assistant
 </details>
 
 ### Installation via HACS (Ancien système)

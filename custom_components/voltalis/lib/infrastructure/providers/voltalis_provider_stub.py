@@ -11,6 +11,7 @@ from custom_components.voltalis.lib.domain.energy_contracts.energy_contract impo
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 from custom_components.voltalis.lib.domain.shared.providers.voltalis_provider import VoltalisProvider
 
 
@@ -25,6 +26,7 @@ class VoltalisProviderStub(VoltalisProvider):
         self._manual_settings: dict[int, ManualSetting] = {}
         self._energy_contracts: dict[int, EnergyContract] = {}
         self._programs: dict[int, Program] = {}
+        self._unreachable_program_ids: set[int] = set()
         self._stop_modulation_count = 0
 
     def set_devices(self, devices: list[Device]) -> None:
@@ -46,7 +48,12 @@ class VoltalisProviderStub(VoltalisProvider):
         self._energy_contracts = {energy_contract.id: energy_contract for energy_contract in energy_contracts}
 
     def set_programs(self, programs: list[Program]) -> None:
-        self._programs = {program.id: program for program in programs}
+        # Copies, like the answers of an API: changing a program requires toggle_program
+        self._programs = {program.id: program.model_copy() for program in programs}
+
+    def set_unreachable_programs(self, program_ids: set[int]) -> None:
+        """Make the changes of these programs fail."""
+        self._unreachable_program_ids = program_ids
 
     # ------------------------------------------------------------
     # Implementation of VoltalisProvider methods
@@ -81,12 +88,14 @@ class VoltalisProviderStub(VoltalisProvider):
 
     async def get_programs(self) -> dict[int, Program]:
         return {
-            program_id: program
+            program_id: program.model_copy()
             for program_id, program in self._programs.items()
             if program.type in [ProgramTypeEnum.USER, ProgramTypeEnum.QUICK]
         }
 
     async def toggle_program(self, program: Program) -> None:
+        if program.id in self._unreachable_program_ids:
+            raise VoltalisConnectionException("Error connecting to Voltalis API to toggle program")
         self._programs[program.id].enabled = program.enabled
 
     async def stop_modulation(self) -> None:
