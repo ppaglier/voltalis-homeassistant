@@ -19,7 +19,7 @@ from homeassistant.components.climate.const import (
 from homeassistant.components.climate.const import (
     DOMAIN as CLIMATE_DOMAIN,
 )
-from homeassistant.const import ATTR_DEVICE_ID, ATTR_TEMPERATURE, SERVICE_TURN_OFF, SERVICE_TURN_ON
+from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID, ATTR_TEMPERATURE, SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry
@@ -681,9 +681,7 @@ async def test_climate_services_accept_every_kind_of_target(fixture: HomeAssista
 
     registry_entry = entity_registry.async_get(fixture.hass).async_get("climate.heater_1")
     assert registry_entry is not None
-    with patch.object(
-        fixture.get_home_assistant_voltalis_module().device_coordinator, "async_request_refresh"
-    ) as refresh:
+    with patch.object(fixture.get_home_assistant_voltalis_module().device_coordinator, "async_refresh") as refresh:
         await fixture.hass.services.async_call(
             DOMAIN, service_id, target={ATTR_DEVICE_ID: registry_entry.device_id}, blocking=True
         )
@@ -703,6 +701,62 @@ async def test_climate_without_manual_setting_keeps_its_state(fixture: HomeAssis
         await fixture.async_call_service(
             CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, "climate.heater_1", {ATTR_TEMPERATURE: 20.0}
         )
+
+
+@pytest.mark.e2e
+async def test_climate_actions_in_a_row_keep_the_previous_one(fixture: HomeAssistantFixture) -> None:
+    """Regression: within 10 seconds, an action was built from old data and cancelled the previous one."""
+
+    entity_id = "climate.heater_1"
+    for service, data in (
+        (SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: HVACMode.HEAT}),
+        (SERVICE_SET_TEMPERATURE, {ATTR_TEMPERATURE: 21.0}),
+        (SERVICE_TURN_ON, {}),
+    ):
+        await fixture.hass.services.async_call(
+            CLIMATE_DOMAIN, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True
+        )
+    manual_setting = fixture.voltalis_server.get_storage()["manual_settings"][1]
+    assert (manual_setting.mode, manual_setting.temperature_target) == (DeviceModeEnum.TEMPERATURE, 21.0)
+    # Shown at once
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_TEMPERATURE] == 21.0
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "domain,service_id,data",
+    [
+        (CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, {ATTR_TEMPERATURE: 21.0, ATTR_HVAC_MODE: HVACMode.COOL}),
+        (DOMAIN, "set_manual_mode", {"preset_mode": "away"}),
+        (DOMAIN, "set_manual_mode", {"preset_mode": "unknown"}),
+    ],
+)
+async def test_climate_refuses_a_mode_that_the_device_does_not_have(
+    fixture: HomeAssistantFixture, domain: str, service_id: str, data: dict
+) -> None:
+    """Regression: unknown error, or a mode sent to a device that does not have it."""
+
+    with pytest.raises(ServiceValidationError, match="is not available for this device"):
+        await fixture.async_call_service(domain, service_id, "climate.heater_1", data)
+
+
+@pytest.mark.e2e
+async def test_climate_quick_boost_without_comfort_mode(fixture: HomeAssistantFixture) -> None:
+    """Regression: the comfort mode was sent to a heater that only has the "on" mode."""
+
+    await fixture.async_call_service(DOMAIN, "set_quick_boost", "climate.heater_2", {"duration_hours": 1})
+    assert fixture.voltalis_server.get_storage()["manual_settings"][2].mode is DeviceModeEnum.ON
+
+
+@pytest.mark.e2e
+async def test_climate_quick_boosts_do_not_add_up(fixture: HomeAssistantFixture) -> None:
+    """Two people coming home start the same automation twice: the second boost only extends the first one."""
+
+    entity_id = "climate.heater_1"
+    await fixture.async_call_service(CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, entity_id, {ATTR_TEMPERATURE: 24.0})
+    for _ in range(3):
+        await fixture.async_call_service(DOMAIN, "set_quick_boost", entity_id, {"duration_hours": 1})
+        assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 26.0
 
 
 # We can't use the module-level because of the hass fixture scope

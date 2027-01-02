@@ -49,7 +49,7 @@ class VoltalisDeviceHealthStatusSensor(VoltalisDeviceEntity, SensorEntity):  # p
 
         device_health = self._voltalis_module.device_health_coordinator.data.get(self._device.id)
         if device_health is None:
-            self._voltalis_module.logger.warning("Health data for device %s is None", self._device.id)
+            self._voltalis_module.logger.debug("Health data for device %s is None", self._device.id)
             super()._handle_coordinator_update()
             return
 

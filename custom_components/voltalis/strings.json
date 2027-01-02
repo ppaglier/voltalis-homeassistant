@@ -61,7 +61,8 @@
     "abort": {
       "already_configured": "All the sites of this account are already configured",
       "reconfigure_successful": "Configuration updated successfully",
-      "reauth_successful": "Configuration updated successfully"
+      "reauth_successful": "Configuration updated successfully",
+      "entry_removed": "This entry was removed"
     }
   },
   "options": {
@@ -258,6 +259,9 @@
     },
     "temperature_out_of_range": {
       "message": "The temperature {temperature} °C is not between {min_temp} °C and {max_temp} °C."
+    },
+    "mode_not_supported": {
+      "message": "The mode {mode} is not available for this device. Available modes: {modes}."
     }
   },
   "services": {

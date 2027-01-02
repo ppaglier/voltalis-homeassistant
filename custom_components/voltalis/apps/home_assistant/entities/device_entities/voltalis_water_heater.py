@@ -3,6 +3,7 @@ from typing import Any
 from homeassistant.components.water_heater import WaterHeaterEntity
 from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
 from homeassistant.core import callback
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.converters import (
@@ -13,6 +14,7 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
     VoltalisDeviceEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.apps.home_assistant.run_to_completion import async_run_to_completion
 from custom_components.voltalis.const import CLIMATE_UNIT
 from custom_components.voltalis.lib.application.devices_management.commands.set_water_heater_operation_command import (
     SetWaterHeaterOperationCommand,
@@ -27,7 +29,7 @@ from custom_components.voltalis.lib.domain.devices_management.water_heaters.wate
 )
 
 
-class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
+class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
     """Water heater entity for Voltalis water heater devices.
 
     This is a relay controller with 3 states:
@@ -57,8 +59,6 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
         self._attr_operation_list = list(WATER_HEATER_OPERATION_TO_HA.values())
         self._attr_is_away_mode_on = False
         self.__before_away_mode_operation: WaterHeaterCurrentOperationEnum | None = None
-        # An answer requested before the away mode can still arrive: it must not end it
-        self.__is_away_mode_confirmed = False
 
     @property
     def _current_device(self) -> DeviceDto:
@@ -116,8 +116,7 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
                 )
             )
             # Only once Voltalis accepted the change. Any operation ends the away mode
-            self.__set_away_mode(False)
-            self.async_write_ha_state()
+            self.__end_away_mode()
 
     # ------------------------------------------------------------------
     # Away mode handling
@@ -127,37 +126,68 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
 
-        if self._attr_is_away_mode_on and self._device.id in self.coordinator.data:
-            if self.__current_operation is WaterHeaterCurrentOperationEnum.OFF:
-                self.__is_away_mode_confirmed = True
-            elif self.__is_away_mode_confirmed:
-                # Turned on elsewhere, for example in the Voltalis application
-                self.__set_away_mode(False)
+        if (
+            self._attr_is_away_mode_on
+            and self.coordinator.last_update_success
+            and self._device.id in self.coordinator.data
+            and self.__current_operation is not WaterHeaterCurrentOperationEnum.OFF
+        ):
+            # Turned on elsewhere, for example in the Voltalis application
+            self.__end_away_mode()
         super()._handle_coordinator_update()
 
-    def __set_away_mode(self, is_on: bool) -> None:
-        self._attr_is_away_mode_on = is_on
-        self.__is_away_mode_confirmed = False
+    def __end_away_mode(self) -> None:
+        self._attr_is_away_mode_on = False
+        self.__before_away_mode_operation = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the away mode, which Voltalis does not know."""
+
+        last_data = await self.async_get_last_extra_data()
+        if last_data is not None:
+            stored = last_data.as_dict()
+            operation = stored.get("before_away_mode_operation")
+            self._attr_is_away_mode_on = stored.get("is_away_mode_on") is True
+            self.__before_away_mode_operation = WATER_HEATER_OPERATION_FROM_HA.get(str(operation))
+        # Last, because it writes the state
+        await super().async_added_to_hass()
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Return the data to restore after a restart or a reload."""
+
+        operation = self.__before_away_mode_operation
+        return RestoredExtraData(
+            {
+                "is_away_mode_on": self._attr_is_away_mode_on,
+                "before_away_mode_operation": WATER_HEATER_OPERATION_TO_HA[operation] if operation else None,
+            }
+        )
 
     async def async_turn_away_mode_on(self) -> None:
         """Enable away mode by turning off the water heater."""
 
-        if self._attr_is_away_mode_on:
-            # The operation to go back to is already known: the current one is "off"
-            return
+        # The operation to go back to must be kept, whatever happens to the caller
+        await async_run_to_completion(self.hass, self.__async_turn_away_mode_on())
 
-        before_away_mode_operation = self.__current_operation
+    async def __async_turn_away_mode_on(self) -> None:
+        # When it is already on, the operation to go back to is known: the current one is "off"
+        before_away_mode_operation = (
+            self.__before_away_mode_operation if self._attr_is_away_mode_on else self.__current_operation
+        )
         await self.__async_set_operation(WaterHeaterCurrentOperationEnum.OFF)
+        # After the refresh of the action, so that an answer requested before it does not end the away mode
         self.__before_away_mode_operation = before_away_mode_operation
-        self.__set_away_mode(True)
-        self.__is_away_mode_confirmed = self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
+        self._attr_is_away_mode_on = True
         self.async_write_ha_state()
 
     async def async_turn_away_mode_off(self) -> None:
         """Disable away mode by returning to the previous operation (automatic if it is unknown)."""
 
+        if not self._attr_is_away_mode_on:
+            # Nothing to leave: keep the operation that the user chose
+            return
         await self.__async_set_operation(self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO)
-        self.__before_away_mode_operation = None
 
     # ------------------------------------------------------------------
     # On/Off handling

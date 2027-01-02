@@ -127,7 +127,7 @@ async def test_switch_shows_the_change_without_waiting(fixture: HomeAssistantFix
     """Regression: turning off was only shown at the next refresh."""
 
     coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
-    with patch.object(coordinator, "async_request_refresh") as refresh:
+    with patch.object(coordinator, "async_refresh") as refresh:
         await fixture.async_call_service(SWITCH_DOMAIN, service, "switch.heater_1_device_switch")
     refresh.assert_called_once()
 

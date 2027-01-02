@@ -1,5 +1,6 @@
 """E2E tests for the Voltalis water heater platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock
 
@@ -11,11 +12,14 @@ from homeassistant.components.water_heater.const import (
     SERVICE_SET_OPERATION_MODE,
 )
 from homeassistant.components.water_heater.const import DOMAIN as WATER_HEATER_DOMAIN
-from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON
+from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.application.devices_management.commands.set_water_heater_operation_command import (
+    SetWaterHeaterOperationCommand,
+)
 from custom_components.voltalis.lib.domain.devices_management.water_heaters.water_heater_current_operations_enum import (  # noqa: E501
     WaterHeaterCurrentOperationEnum,
 )
@@ -233,6 +237,81 @@ async def test_water_heater_away_mode_stays_on_when_the_change_fails(
     )
     with pytest.raises(HomeAssistantError, match="Voltalis could not apply the change: down"):
         await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: False})
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "on"
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_survives_a_reload(fixture: HomeAssistantFixture) -> None:
+    """Regression: the away mode was lost, and the operation to go back to became "off"."""
+
+    entity_id = "water_heater.water_heater_1"
+
+    async def set_away_mode(is_on: bool) -> None:
+        await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: is_on})
+
+    await set_away_mode(True)
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "on"
+
+    await set_away_mode(True)
+    await set_away_mode(False)
+    assert fixture.get_entity_state(entity_id).state == WaterHeaterCurrentOperationEnum.ON.value
+
+
+@pytest.mark.e2e
+async def test_water_heater_leaving_the_away_mode_twice_changes_nothing(fixture: HomeAssistantFixture) -> None:
+    """Regression: an automation that ends the away mode changed the operation chosen by the user."""
+
+    entity_id = "water_heater.water_heater_1"
+    await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: False})
+    assert fixture.get_entity_state(entity_id).state == WaterHeaterCurrentOperationEnum.ON.value
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_quickly_turned_on_again(fixture: HomeAssistantFixture) -> None:
+    """Regression: within 10 seconds, the operation to go back to was read from old data."""
+
+    entity_id = "water_heater.water_heater_1"
+    for away_mode in (True, False, True, False):
+        await fixture.hass.services.async_call(
+            WATER_HEATER_DOMAIN,
+            SERVICE_SET_AWAY_MODE,
+            {ATTR_ENTITY_ID: entity_id, ATTR_AWAY_MODE: away_mode},
+            blocking=True,
+        )
+    assert fixture.get_entity_state(entity_id).state == WaterHeaterCurrentOperationEnum.ON.value
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_of_a_cancelled_action(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: an automation that restarts forgot the away mode that Voltalis had already applied."""
+
+    handler = fixture.get_home_assistant_voltalis_module().set_water_heater_operation_handler
+    handle = handler.handle
+    sent, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_handle(command: SetWaterHeaterOperationCommand) -> None:
+        await handle(command)
+        sent.set()
+        await answered.wait()
+
+    monkeypatch.setattr(handler, "handle", slow_handle)
+    entity_id = "water_heater.water_heater_1"
+    action = asyncio.create_task(
+        fixture.hass.services.async_call(
+            WATER_HEATER_DOMAIN,
+            SERVICE_SET_AWAY_MODE,
+            {ATTR_ENTITY_ID: entity_id, ATTR_AWAY_MODE: True},
+            blocking=True,
+        )
+    )
+    await sent.wait()
+    action.cancel()
+    answered.set()
+    await fixture.hass.async_block_till_done(True)
     assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "on"
 
 

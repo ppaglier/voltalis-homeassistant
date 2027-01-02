@@ -48,8 +48,9 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
                 translation_placeholders={"error": str(err)},
             ) from err
         finally:
-            # Also after a failure: Voltalis may have accepted the change, or a part of it
-            await self.coordinator.async_request_refresh()
+            # Also after a failure: Voltalis may have accepted the change, or a part of it.
+            # At once (async_request_refresh can wait 10 seconds): the next action is built from these data
+            await self.coordinator.async_refresh()
 
     @property
     def unique_internal_name(self) -> str:

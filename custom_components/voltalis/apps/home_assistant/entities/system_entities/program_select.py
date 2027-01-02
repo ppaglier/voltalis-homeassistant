@@ -87,6 +87,3 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
                 new_program=new_program,
                 enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
             )
-            self._attr_current_option = option
-            # At once: the refresh is delayed when another one was just done
-            self.async_write_ha_state()

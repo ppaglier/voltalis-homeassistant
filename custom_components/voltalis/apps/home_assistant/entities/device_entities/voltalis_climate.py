@@ -135,6 +135,13 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         """Set new target temperature, and the HVAC mode given with it."""
 
         hvac_mode = kwargs.get(ATTR_HVAC_MODE)
+        if hvac_mode is not None and hvac_mode not in self.hvac_modes:
+            # Home Assistant does not check it in this action
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="mode_not_supported",
+                translation_placeholders={"mode": str(hvac_mode), "modes": ", ".join(self.hvac_modes)},
+            )
         if hvac_mode is not None and hvac_mode != HVACMode.HEAT:
             # A temperature is a manual setting: it applies neither when off nor during the automatic planning
             await self.async_set_hvac_mode(hvac_mode)
@@ -278,6 +285,20 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             },
         )
 
+    def __check_preset(self, preset_mode: str) -> None:
+        """Refuse a preset that the device does not have."""
+
+        result = self._voltalis_module.get_device_presets_handler.handle(
+            GetDevicePresetsQuery(available_modes=self._device.available_modes, climate_mode=False)
+        )
+        presets = [PRESET_TO_HA[preset] for preset in result.presets]
+        if preset_mode not in presets:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="mode_not_supported",
+                translation_placeholders={"mode": preset_mode, "modes": ", ".join(presets)},
+            )
+
     async def async_service_set_manual_mode(
         self,
         preset_mode: str | None = None,
@@ -289,6 +310,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         self.__check_temperature(temperature)
 
         if preset_mode is not None:
+            self.__check_preset(preset_mode)
             async with self._async_voltalis_action():
                 await self._voltalis_module.set_device_preset_handler.handle(
                     SetDevicePresetCommand(
@@ -338,14 +360,19 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         if device.manual_setting is None:
             raise HomeAssistantError(f"Device {device.id} does not support manual settings")
 
-        target_mode = DeviceModeEnum.COMFORT
+        # Some devices only have the "on" mode
+        has_comfort = DeviceModeEnum.COMFORT in device.available_modes
+        target_mode = DeviceModeEnum.COMFORT if has_comfort else DeviceModeEnum.ON
         target_temp = self._voltalis_module.config.default_comfort_temp + CLIMATE_BOOST_TEMP_INCREASE
 
         # In temperature mode, the comfort mode could be colder than the current target: a boost never lowers it
         current_temp = device.programming.temperature_target
         if device.programming.mode is DeviceModeEnum.TEMPERATURE and current_temp is not None:
             target_mode = DeviceModeEnum.TEMPERATURE
-            boosted_temp = max(target_temp, current_temp + CLIMATE_BOOST_TEMP_INCREASE)
+            # A boost started during another one extends it, without adding up the increases
+            is_temporary = device.manual_setting.enabled and device.manual_setting.end_date is not None
+            increase = 0 if is_temporary else CLIMATE_BOOST_TEMP_INCREASE
+            boosted_temp = max(target_temp, current_temp + increase)
             target_temp = max(current_temp, min(boosted_temp, self.max_temp))
 
         # Determine the mode to use
