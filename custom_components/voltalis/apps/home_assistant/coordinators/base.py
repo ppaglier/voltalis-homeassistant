@@ -28,7 +28,13 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         *,
         entry: VoltalisConfigEntry,
         update_interval: timedelta | None = None,
+        retry_interval: timedelta | None = None,
     ) -> None:
+        """
+        Initialize the coordinator.
+        retry_interval replaces update_interval after a failure, for a long interval.
+        """
+
         voltalis_module = entry.runtime_data.voltalis_home_assistant_module
         super().__init__(
             hass=voltalis_module.hass,
@@ -37,9 +43,15 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             update_interval=update_interval,
         )
         self._voltalis_module = voltalis_module
+        self.__retry_interval = retry_interval
         self._was_unavailable = False  # Track previous availability state for one-shot logging
 
-    def _handle_update_error(self, err: Exception) -> Exception:
+    def _handle_update_error(self, err: Exception) -> UpdateFailed:
+        if isinstance(err, VoltalisAuthenticationException):
+            # Also during an outage that started with another error. Home Assistant keeps a single flow, even if every
+            # coordinator gets the error
+            self._voltalis_module.entry.async_start_reauth(self.hass)
+
         # Already unavailable: the error was logged when the outage started
         if self._was_unavailable:
             return UpdateFailed("Voltalis API unavailable")
@@ -48,8 +60,6 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
 
         if isinstance(err, VoltalisAuthenticationException):
             self.logger.error("Voltalis authentication failed: %s", err)
-            # Starts a single flow, even if every coordinator gets the error
-            self._voltalis_module.entry.async_start_reauth(self.hass)
             return UpdateFailed("Authentication failed")
 
         if isinstance(err, VoltalisConnectionException):
@@ -85,4 +95,8 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
 
             return result
         except Exception as err:
-            raise self._handle_update_error(err) from err
+            error = self._handle_update_error(err)
+            # Without data, the entry is not set up yet: Home Assistant has its own delays to retry the setup
+            if self.__retry_interval is not None and self.data is not None:
+                error.retry_after = self.__retry_interval.total_seconds()
+            raise error from err

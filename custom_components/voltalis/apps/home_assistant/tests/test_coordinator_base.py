@@ -1,6 +1,7 @@
 """Tests for the error handling shared by every Voltalis coordinator."""
 
 import logging
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
@@ -26,8 +27,8 @@ LOGGER = logging.getLogger("tests.voltalis.coordinator")
 class FakeVoltalisCoordinator(BaseVoltalisCoordinator[str]):
     """Coordinator whose next fetch returns a value or raises an error."""
 
-    def __init__(self, entry: VoltalisConfigEntry) -> None:
-        super().__init__("Fake", entry=entry)
+    def __init__(self, entry: VoltalisConfigEntry, *, retry_interval: timedelta | None = None) -> None:
+        super().__init__("Fake", entry=entry, retry_interval=retry_interval)
         self.next_result: str | Exception = "data"
 
     async def _get_data(self) -> str:
@@ -106,7 +107,7 @@ async def test_an_authentication_error_starts_the_reauthentication(
     hass: HomeAssistant,
     coordinator: FakeVoltalisCoordinator,
 ) -> None:
-    """Expired credentials ask the user to sign in again, once."""
+    """Expired credentials ask the user to sign in again (Home Assistant ignores the calls after the first one)."""
 
     coordinator.next_result = VoltalisAuthenticationException("expired")
 
@@ -115,4 +116,42 @@ async def test_an_authentication_error_starts_the_reauthentication(
     with pytest.raises(UpdateFailed, match="Voltalis API unavailable"):
         await coordinator._async_update_data()
 
-    cast(Mock, coordinator._voltalis_module.entry.async_start_reauth).assert_called_once_with(hass)
+    cast(Mock, coordinator._voltalis_module.entry.async_start_reauth).assert_called_with(hass)
+
+
+async def test_an_authentication_error_during_an_outage_starts_the_reauthentication(
+    hass: HomeAssistant,
+    coordinator: FakeVoltalisCoordinator,
+) -> None:
+    """Regression: the error was hidden when the outage had started with another one."""
+
+    start_reauth = cast(Mock, coordinator._voltalis_module.entry.async_start_reauth)
+    coordinator.next_result = VoltalisConnectionException("down")
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    start_reauth.assert_not_called()
+
+    coordinator.next_result = VoltalisAuthenticationException("expired")
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    start_reauth.assert_called_once_with(hass)
+
+
+async def test_the_retry_interval_only_applies_once_there_is_data(coordinator: FakeVoltalisCoordinator) -> None:
+    """A failed setup keeps the delays of Home Assistant, which are shorter at first."""
+
+    entry = cast(
+        VoltalisConfigEntry,
+        SimpleNamespace(runtime_data=SimpleNamespace(voltalis_home_assistant_module=coordinator._voltalis_module)),
+    )
+    retrying = FakeVoltalisCoordinator(entry, retry_interval=timedelta(minutes=5))
+    retrying.next_result = VoltalisConnectionException("down")
+
+    with pytest.raises(UpdateFailed) as error:
+        await retrying._async_update_data()
+    assert error.value.retry_after is None
+
+    retrying.data = "data"
+    with pytest.raises(UpdateFailed) as error:
+        await retrying._async_update_data()
+    assert error.value.retry_after == 300

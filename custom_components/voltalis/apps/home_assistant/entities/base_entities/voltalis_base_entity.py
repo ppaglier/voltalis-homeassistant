@@ -23,6 +23,13 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
         if not self._attr_translation_key:
             raise ValueError("Unique ID suffix must be defined in subclass.")
 
+    async def async_added_to_hass(self) -> None:
+        """Show the data that the coordinator already has, without waiting for its next update."""
+
+        await super().async_added_to_hass()
+        if self.coordinator.data is not None:
+            self._handle_coordinator_update()
+
     @property
     def unique_internal_name(self) -> str:
         """Return a unique internal name for the entity."""

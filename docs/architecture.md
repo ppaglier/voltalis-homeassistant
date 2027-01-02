@@ -151,9 +151,9 @@ They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and r
 | live power | at HH:00, :10, :20, :30, :40, :50 |
 | daily energy | at HH:05, once the previous hour is complete |
 
-The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot.
+The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot. The energy contract and the daily energy are requested again every 5 minutes until they succeed, because their next update is far away.
 
-`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
+`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials, also when the outage started with another error. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
 
 ### Entities
 
@@ -165,7 +165,7 @@ The last two follow the clock (`async_track_time_change`) rather than an interva
 
 An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
 
-Entities read from their coordinator and write through a handler, then ask the coordinator to refresh. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+Entities read from their coordinator and write through a handler, then ask the coordinator to refresh. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`). `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
 
 ### Load shedding stop
 

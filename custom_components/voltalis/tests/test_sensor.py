@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -11,6 +11,7 @@ from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CURRENCY_EURO,
     STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     UnitOfApparentPower,
     UnitOfEnergy,
     UnitOfPower,
@@ -20,6 +21,12 @@ from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
+from custom_components.voltalis.apps.home_assistant.coordinators.device_daily_energy import (
+    VoltalisDeviceEnergyDailyCoordinator,
+)
+from custom_components.voltalis.apps.home_assistant.coordinators.energy_contract import (
+    VoltalisEnergyContractCoordinator,
+)
 from custom_components.voltalis.apps.home_assistant.coordinators.live_power import VoltalisLivePowerCoordinator
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import EnergyRecord
@@ -734,6 +741,95 @@ async def test_current_tariff_icons_follow_the_tariff(
     assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
     assert await get_icons(21) == ["mdi:sort-calendar-ascending", "mdi:gauge-low"]
     assert await get_icons(12) == ["mdi:sort-calendar-descending", "mdi:gauge-full"]
+
+
+@pytest.mark.e2e
+async def test_energy_contract_is_retried_after_a_failure(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """Regression: a single failure of the daily refresh made the contract sensors unavailable for a day."""
+
+    entity_ids = [
+        f"sensor.contract_1_3_kva_peak_off_peak_{name}"
+        for name in ["subscribed_power", "kwh_peak_price", "kwh_current_price", "current_tariff"]
+    ]
+
+    async def wait(delay: timedelta) -> set[bool]:
+        freezer.tick(delay + timedelta(seconds=1))
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+        return {fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE for entity_id in entity_ids}
+
+    contracts = list(fixture.voltalis_server.get_storage()["energy_contracts"].values())
+    fixture.voltalis_server.given_energy_contracts(contracts, status_code=503)
+    assert await wait(timedelta(days=1)) == {True}
+    # Every failure plans another retry
+    assert await wait(VoltalisEnergyContractCoordinator.RETRY_INTERVAL) == {True}
+
+    fixture.voltalis_server.given_energy_contracts(contracts)
+    assert await wait(VoltalisEnergyContractCoordinator.RETRY_INTERVAL) == {False}
+
+
+@pytest.mark.e2e
+async def test_device_energy_daily_is_retried_after_a_failure(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """A failure does not last until the next hour, and the retries stop once the API is back or at the unload."""
+
+    entity_id = "sensor.heater_1_daily_energy"
+    retry_delay = VoltalisDeviceEnergyDailyCoordinator.RETRY_DELAY
+
+    def get_request_count() -> int:
+        return sum("/consumption/day/" in path for path in fixture.voltalis_server.get_requested_paths())
+
+    async def wait(delay: timedelta) -> int:
+        """Return the number of requests sent at the end of the delay."""
+
+        initial_count = get_request_count()
+        freezer.tick(delay)
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+        return get_request_count() - initial_count
+
+    async def fail_next_slot() -> None:
+        fixture.voltalis_server.given_devices_energy_records({}, status_code=503)
+        freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=5, second=1, microsecond=0))
+        assert await wait(timedelta(0)) >= 1
+        assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    await fail_next_slot()
+    assert await wait(retry_delay + timedelta(seconds=1)) == 1
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    fixture.voltalis_server.given_devices_energy_records({1: []})
+    assert await wait(retry_delay + timedelta(seconds=1)) == 1
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+    assert await wait(retry_delay + timedelta(seconds=1)) == 0
+
+    await fail_next_slot()
+    coordinator = fixture.get_home_assistant_voltalis_module().device_energy_daily_coordinator
+    assert await fixture.hass.config_entries.async_unload(fixture.get_config_entry().entry_id)
+    with patch.object(coordinator, "async_request_refresh", AsyncMock()) as request_refresh:
+        await wait(retry_delay + timedelta(seconds=1))
+    request_refresh.assert_not_called()
+
+
+@pytest.mark.e2e
+async def test_sensors_have_a_state_as_soon_as_the_entry_is_loaded(fixture: HomeAssistantFixture) -> None:
+    """Regression: they stayed unknown until the next update, up to 10 minutes later for the live power."""
+
+    await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+
+    for entity_id in [
+        "sensor.voltalis_live_power",
+        "sensor.voltalis_daily_energy",
+        "sensor.heater_1_daily_energy",
+        "sensor.heater_1_health_status",
+        "sensor.contract_1_3_kva_peak_off_peak_subscribed_power",
+        "sensor.contract_1_3_kva_peak_off_peak_current_tariff",
+        "select.voltalis_program",
+    ]:
+        assert fixture.get_entity_state(entity_id).state not in (STATE_UNKNOWN, STATE_UNAVAILABLE), entity_id
 
 
 # We can't use the module-level because of the hass fixture scope

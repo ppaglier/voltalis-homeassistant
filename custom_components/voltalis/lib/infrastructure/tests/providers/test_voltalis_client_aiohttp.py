@@ -429,6 +429,63 @@ async def test_logout_forgets_the_session_when_the_server_does_not_answer(
         thread.join(timeout=5)
 
 
+@pytest.mark.integration
+async def test_login_does_not_loop_when_the_account_is_refused(fixture: "VoltalisClientFixture") -> None:
+    """Regression: a 401 on the account sites logged in again, which asked for the account sites again."""
+
+    # Arrange
+    fixture.given_login_ok()
+    fixture.given_unauthorized("/api/account/me", "GET")
+
+    # Act & Assert
+    with pytest.raises(HttpClientException):
+        await fixture.client.login(username="user", password=SecretStr("pass"))
+    assert fixture.state["login_calls"] == 1
+
+
+@pytest.mark.integration
+async def test_a_login_that_ends_after_the_logout_is_ignored(
+    fixture: "VoltalisClientFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: it stored the credentials and the token again."""
+
+    # Arrange: an expired session is renewed
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.given_unauthorized("/api/expired", "GET")
+    fixture.server.set_request_handler(
+        url="/auth/logout",
+        method="DELETE",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=200)
+        ),
+    )
+    login_answered = asyncio.Event()
+    logged_out = asyncio.Event()
+    get_access_token = fixture.client.get_access_token
+
+    async def slow_get_access_token(*, username: str, password: SecretStr) -> SecretStr:
+        token = await get_access_token(username=username, password=password)
+        login_answered.set()
+        await logged_out.wait()
+        return token
+
+    monkeypatch.setattr(fixture.client, "get_access_token", slow_get_access_token)
+    request: asyncio.Task[HttpClientResponse[dict]] = asyncio.create_task(
+        fixture.client.send_request(url="/api/expired", method="GET")
+    )
+    await login_answered.wait()
+
+    # Act
+    await fixture.client.logout()
+    logged_out.set()
+
+    # Assert
+    with pytest.raises(HttpClientException, match="logged out"):
+        await request
+    assert all(value is None for value in fixture.client.storage.values())
+
+
 class VoltalisClientFixture(BaseFixture):
     """VoltalisClientAiohttp fixture."""
 

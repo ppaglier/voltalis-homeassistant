@@ -8,6 +8,9 @@ from custom_components.voltalis.lib.domain.energy_contracts.energy_contract impo
 class VoltalisEnergyContractCoordinator(BaseVoltalisCoordinator[dict[int, EnergyContract]]):
     """Coordinator to fetch energy contracts from Voltalis API."""
 
+    # Delay before each retry after a failure, instead of staying unavailable until the next day
+    RETRY_INTERVAL = timedelta(minutes=5)
+
     def __init__(
         self,
         *,
@@ -17,6 +20,7 @@ class VoltalisEnergyContractCoordinator(BaseVoltalisCoordinator[dict[int, Energy
             "Voltalis Energy Contract",
             entry=entry,
             update_interval=timedelta(days=1),
+            retry_interval=self.RETRY_INTERVAL,
         )
 
     async def _get_data(self) -> dict[int, EnergyContract]:

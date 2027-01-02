@@ -53,6 +53,9 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             site_id=None,
         )
 
+        # Lets a login see that a logout happened while it was waiting for its answer
+        self.__logout_count = 0
+
         self.__logger = logger
 
     @property
@@ -86,12 +89,13 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 raise VoltalisAuthenticationException("Invalid username or password") from err
             raise err
 
-    async def get_sites(self) -> list[VoltalisSiteDto]:
+    async def get_sites(self, *, can_retry: bool = True) -> list[VoltalisSiteDto]:
         """Get all the sites of the logged account, the default site first."""
 
         response: HttpClientResponse[dict] = await self.send_request(
             url="/api/account/me",
             method="GET",
+            can_retry=can_retry,
         )
         data = response.data
         sites: list[VoltalisSiteDto] = []
@@ -112,7 +116,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         return sites
 
     async def __get_default_site_id(self) -> str:
-        sites = await self.get_sites()
+        # Called by the login: a new login after a 401 would call it again, endlessly
+        sites = await self.get_sites(can_retry=False)
         if not sites:
             raise VoltalisSiteNotFoundException("No site found for this Voltalis account")
         return sites[0].id
@@ -136,10 +141,13 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         """
 
         self.__logger.info("Voltalis login in progress...")
+        logout_count = self.__logout_count
         token = await self.get_access_token(
             username=username,
             password=password,
         )
+        if self.__logout_count != logout_count:
+            raise HttpClientException("The Voltalis client was logged out during the login")
         # Store login data for refreshing token later (maybe hash credentials?)
         self.__storage["username"] = username
         self.__storage["password"] = password
@@ -150,6 +158,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         self.__logger.info("Voltalis login successful")
 
     async def logout(self) -> None:
+        self.__logout_count += 1
         if self.__storage["auth_token"] is None:
             return
 

@@ -188,6 +188,23 @@ async def test_a_password_changed_on_voltalis_starts_reauth(fixture: HomeAssista
     assert [flow["context"].get("source") for flow in flows] == [SOURCE_REAUTH]
 
 
+@pytest.mark.e2e
+async def test_a_password_changed_during_an_outage_starts_reauth(fixture: HomeAssistantFixture) -> None:
+    """Regression: no flow started when the API was unreachable before it refused the password."""
+
+    module = fixture.get_home_assistant_voltalis_module()
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
+    await fixture.async_refresh_coordinator(module.live_power_coordinator)
+
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=401)
+    fixture.voltalis_server.given_login_failure("invalid_auth")
+    await fixture.async_refresh_coordinator(module.live_power_coordinator)
+    await fixture.async_refresh_coordinator(module.live_power_coordinator)
+
+    flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["context"].get("source") for flow in flows] == [SOURCE_REAUTH]
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

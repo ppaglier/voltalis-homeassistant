@@ -323,7 +323,9 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_devices_energy_records(self, devices_energy_records: dict[int, list[EnergyRecord]]) -> None:
+    def given_devices_energy_records(
+        self, devices_energy_records: dict[int, list[EnergyRecord]], *, status_code: int = 200
+    ) -> None:
         self.__voltalis_provider.set_devices_energy(devices_energy_records)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
@@ -346,7 +348,7 @@ class MockVoltalisServer:
             )
 
             return MockHttpServer.StubResponse(
-                status_code=200,
+                status_code=status_code,
                 data=voltalis_devices_energy_records,
             )
 
@@ -418,7 +420,7 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_energy_contracts(self, energy_contracts: list[EnergyContract]) -> None:
+    def given_energy_contracts(self, energy_contracts: list[EnergyContract], *, status_code: int = 200) -> None:
         self.__voltalis_provider.set_energy_contracts(energy_contracts)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
@@ -429,7 +431,7 @@ class MockVoltalisServer:
             ]
 
             return MockHttpServer.StubResponse(
-                status_code=200,
+                status_code=status_code,
                 data=voltalis_energy_contracts,
             )
 

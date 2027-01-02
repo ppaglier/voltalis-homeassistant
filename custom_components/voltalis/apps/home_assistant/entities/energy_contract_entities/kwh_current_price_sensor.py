@@ -86,8 +86,6 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         self.async_write_ha_state()
 
     async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-
         # Start periodic updates every minute
         self.__unsub = async_track_time_change(
             self.hass,
@@ -96,6 +94,8 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         )
 
         await self.__update(self.__date_provider.get_now())
+        # Last, because it writes the state
+        await super().async_added_to_hass()
 
     async def async_will_remove_from_hass(self) -> None:
         if self.__unsub:
