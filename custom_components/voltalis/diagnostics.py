@@ -11,7 +11,7 @@ from custom_components.voltalis.const import CONF_SITE_ID
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisException
 
 # The file is often shared publicly. The title and the unique ID of the entry hold the username: never add them
-TO_REDACT = {"username", "password", CONF_SITE_ID, "name", "subscriber_id"}
+TO_REDACT = {"username", "password", CONF_SITE_ID, "name", "subscriber_id", "company_name"}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: VoltalisConfigEntry) -> dict[str, Any]:

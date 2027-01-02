@@ -4,6 +4,7 @@ import asyncio
 import gc
 from collections.abc import AsyncGenerator
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -207,6 +208,26 @@ async def test_an_interrupted_press_that_fails_is_not_an_unexpected_error(
 
     assert timedelta(0) < _get_remaining_time(fixture) <= timedelta(minutes=5)
     assert not [record for record in caplog.records if record.name in ("homeassistant", "asyncio") and record.exc_info]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("has_answer", [True, False])
+async def test_capture_button_tells_when_it_failed(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, has_answer: bool
+) -> None:
+    """Otherwise the user looks for data that are not in the logs."""
+
+    await _async_set_log_level(fixture, "debug")
+    capture = AsyncMock(side_effect=None if has_answer else VoltalisConnectionException("down"))
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "capture_load_shedding", capture)
+
+    if has_answer:
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
+    else:
+        with pytest.raises(HomeAssistantError) as error:
+            await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
+        assert error.value.translation_key == "action_failed"
+    capture.assert_awaited_once()
 
 
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]

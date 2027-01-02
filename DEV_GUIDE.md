@@ -30,7 +30,7 @@ More detail in `docs/`:
 | A use case (read or write) | a handler in `lib/application/`, registered in `VoltalisModule.setup_handlers()` |
 | A Voltalis endpoint or field | `VoltalisProvider` + `VoltalisProviderVoltalisApi` + DTO + `VoltalisProviderStub` + `MockVoltalisServer` |
 | Periodic polling | a coordinator calling one handler |
-| An entity | `apps/home_assistant/entities/` + its platform file + translations (`strings.json`, `translations/en.json`, `translations/fr.json`) |
+| An entity | `apps/home_assistant/entities/` + its platform file + translations (`strings.json`, `translations/en.json`, `translations/fr.json`) + its icon (`icons.json`) |
 | A library enum shown to Home Assistant | its enum in `lib/` + both tables in `apps/home_assistant/converters.py` |
 
 Entities never call the provider directly: they go through a handler. `lib/` never imports `homeassistant`

@@ -53,7 +53,6 @@
       "cannot_connect": "Failed to connect to Voltalis",
       "unknown": "Unexpected error occurred",
       "missing_fields": "All fields are required",
-      "invalid_input": "Invalid input data",
       "no_sites": "No site found for this Voltalis account",
       "site_not_found": "The site configured for this entry is no longer available on this Voltalis account",
       "site_already_configured": "The site of this account is already configured in another entry"
@@ -277,9 +276,6 @@
     },
     "invalid_answer": {
       "message": "Unexpected answer from the Voltalis API."
-    },
-    "api_unavailable": {
-      "message": "The Voltalis API is unavailable."
     },
     "update_failed": {
       "message": "Voltalis data could not be updated: {error}"

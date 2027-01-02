@@ -743,6 +743,23 @@ async def test_climate_refuses_a_mode_that_the_device_does_not_have(
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("service_id", ["set_manual_mode", "set_quick_boost"])
+async def test_climate_refuses_a_temperature_without_the_temperature_mode(
+    fixture: HomeAssistantFixture, service_id: str
+) -> None:
+    """The device has no such mode: Voltalis would receive a setting it cannot apply."""
+
+    device = fixture.voltalis_server.get_storage()["devices"][1]
+    modes = [mode for mode in device.available_modes if mode is not DeviceModeEnum.TEMPERATURE]
+    fixture.voltalis_server.given_devices([device.model_copy(update={"available_modes": modes})])
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+
+    with pytest.raises(ServiceValidationError) as error:
+        await fixture.async_call_service(DOMAIN, service_id, "climate.heater_1", {"temperature": 20.0})
+    assert error.value.translation_key == "mode_not_supported"
+
+
+@pytest.mark.e2e
 async def test_climate_quick_boost_without_comfort_mode(fixture: HomeAssistantFixture) -> None:
     """Regression: the comfort mode was sent to a heater that only has the "on" mode."""
 

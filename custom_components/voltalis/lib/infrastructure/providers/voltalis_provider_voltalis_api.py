@@ -368,6 +368,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
     async def capture_load_shedding(self) -> None:
         # A failed request is logged too, and does not prevent the next ones
         self.__logger.debug("Load shedding capture - start")
+        has_answer = False
         for route, query_params in self.LOAD_SHEDDING_CAPTURE_ROUTES:
             name = f"{route} {query_params}" if query_params else route
             try:
@@ -378,6 +379,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                         query_params=query_params,
                     )
                 self.__logger.debug("Load shedding capture - %s: %s", name, json.dumps(response.data))
+                has_answer = True
             except Exception as err:
                 status = err.response.status if isinstance(err, HttpClientException) and err.response else None
                 self.__logger.debug(
@@ -388,3 +390,5 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
                     break
             await asyncio.sleep(self.LOAD_SHEDDING_CAPTURE_PAUSE)
         self.__logger.debug("Load shedding capture - end")
+        if not has_answer:
+            raise VoltalisConnectionException("No data could be captured from the Voltalis API")

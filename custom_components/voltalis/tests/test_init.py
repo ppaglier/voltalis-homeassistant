@@ -5,7 +5,7 @@ import logging
 from collections import Counter
 from collections.abc import AsyncGenerator, Iterable
 from datetime import timedelta
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -13,6 +13,7 @@ from homeassistant.components.water_heater.const import DOMAIN as WATER_HEATER_D
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_HOMEASSISTANT_STOP, SERVICE_TURN_OFF, STATE_UNAVAILABLE, Platform
 from homeassistant.core import HassJob, HomeAssistant
+from homeassistant.helpers.recorder import DATA_INSTANCE
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
@@ -125,6 +126,26 @@ async def test_service_actions_stay_registered_without_any_loaded_entry(fixture:
         "disable_manual_mode",
         "set_quick_boost",
     }
+
+
+@pytest.mark.e2e
+async def test_the_statistics_are_published_until_the_unload(fixture: HomeAssistantFixture) -> None:
+    """The publisher needs the Recorder, which is not loaded in the other tests."""
+
+    entry = fixture.get_config_entry()
+    fixture.hass.data[str(DATA_INSTANCE)] = Mock()
+    with patch(
+        "custom_components.voltalis.apps.home_assistant.home_assistant_module.VoltalisEnergyStatisticsPublisher"
+    ) as publisher_class:
+        publisher = publisher_class.return_value
+        publisher.async_stop = AsyncMock()
+        assert await fixture.hass.config_entries.async_reload(entry.entry_id)
+        publisher.start.assert_called_once_with()
+        publisher.async_stop.assert_not_called()
+
+        assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+        publisher.async_stop.assert_awaited_once_with()
+    fixture.hass.data.pop(str(DATA_INSTANCE))
 
 
 @pytest.mark.e2e
@@ -390,7 +411,7 @@ async def test_the_reason_of_a_failed_setup_is_shown_and_logged_once(
         for record in caplog.records
         if record.name.startswith("custom_components.voltalis.0")
         and record.levelno >= logging.INFO
-        and "Voltalis connection error" in record.getMessage()
+        and "live power" in record.getMessage().lower()
     ]
 
 

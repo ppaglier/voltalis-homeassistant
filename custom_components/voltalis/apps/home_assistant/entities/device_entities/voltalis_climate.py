@@ -331,6 +331,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         # Determine the mode to use
         if temperature is not None:
             # Use TEMPERATURE mode if temperature is specified
+            self.__check_preset(PRESET_TO_HA[DeviceCurrentPresetEnum.TEMPERATURE])
             target_mode = DeviceModeEnum.TEMPERATURE
 
         async with self._async_voltalis_action():
@@ -382,6 +383,7 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         # Determine the mode to use
         if temperature is not None:
             # Use TEMPERATURE mode if temperature is specified
+            self.__check_preset(PRESET_TO_HA[DeviceCurrentPresetEnum.TEMPERATURE])
             target_mode = DeviceModeEnum.TEMPERATURE
             target_temp = temperature
 

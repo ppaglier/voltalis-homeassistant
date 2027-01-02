@@ -17,8 +17,8 @@ For each tariff of the contract: the base tariff alone, or base, `peak` and `off
 
 | Series | Statistic ID | Unit |
 |---|---|---|
-| Whole home | `voltalis:{site_id}_system_energy_daily[_peak\|_off_peak]` | Wh |
-| Whole-home cost | `voltalis:{site_id}_system_energy_cost[_peak\|_off_peak]` | EUR |
+| All the devices | `voltalis:{site_id}_system_energy_daily[_peak\|_off_peak]` | Wh |
+| Cost of all the devices | `voltalis:{site_id}_system_energy_cost[_peak\|_off_peak]` | EUR |
 | Per device | `voltalis:{site_id}_{device_id}_device_energy_daily[_peak\|_off_peak]` | Wh |
 
 - Cost is hourly energy × kWh price ÷ 1000. On a peak/off-peak contract, the total cost is peak cost + off-peak cost.

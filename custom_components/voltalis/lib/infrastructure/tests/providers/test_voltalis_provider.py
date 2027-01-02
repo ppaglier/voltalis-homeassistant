@@ -746,6 +746,18 @@ async def test_capture_load_shedding_respects_the_rate_limit(
 
 
 @pytest.mark.integration
+async def test_capture_load_shedding_fails_without_any_answer(
+    load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user would think that the data are in the logs."""
+
+    monkeypatch.setattr(load_shedding_provider, "_client", LoadSheddingClient({"": _http_error(503)}))
+
+    with pytest.raises(VoltalisConnectionException):
+        await load_shedding_provider.capture_load_shedding()
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("error", [_http_error(503), TimeoutError()])
 async def test_stop_modulation_failure(
     load_shedding_provider: VoltalisProviderVoltalisApi, monkeypatch: pytest.MonkeyPatch, error: Exception

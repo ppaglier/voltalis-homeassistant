@@ -77,7 +77,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 - **Lower your bill**: switch to eco mode during peak hours, with the current tariff sensor as a trigger
 - **Heat when it matters**: boost the bathroom before you wake up, or the living room when you come home
 - **Leave without thinking about it**: select the "Long Leave" program when the alarm is armed for the holidays
-- **Follow your consumption**: compare your heaters in the Energy dashboard, hour by hour, with their cost
+- **Follow your consumption**: compare your heaters in the Energy dashboard, hour by hour, and see what they cost together
 - **Be warned**: get a notification when a device loses its connection to Voltalis
 
 See [Usage in Automations](#usage-in-automations) for examples.
@@ -333,7 +333,7 @@ The integration creates different entities depending on the device type and capa
   - **States**: `Manual`, `Default`, `User`, `Quick`
   - **Description**: Indicates which type of programming is currently active
   - **Icon**: Changes dynamically based on the programming type
-  - **Availability**: Created when the device has a programming type
+  - **Availability**: Created when the device has a programming type. Disabled by default: enable it in the settings of the entity
   - **Update Frequency**: Every 1 minute
 </details>
 
@@ -497,7 +497,7 @@ The integration also provides sensors related to your energy contract. `<contrac
 
   - **Entity ID**: `select.voltalis_program` (`select.voltalis_<site_id>_program` if your account manages several sites)
   - **Type**: Select
-  - **Description**: Allows you to select global programs that apply to all devices (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application)
+  - **Description**: Allows you to select global programs that apply to all devices (No Program, Long Leave, Short Leave, Boost, or other programs created in the Voltalis application)
   - **Icon**: `mdi:calendar-clock`
   - **Update Frequency**: Updates when program changes
   - **Same names**: if several programs have the same name, the ones created last are followed by their number, for example `Night (#42)`
@@ -551,12 +551,13 @@ The integration asks the Voltalis servers for the data at regular intervals: the
 
 | Data | Update |
 |---|---|
-| Devices, connection status, programs | Every minute, and right after each action |
+| Devices, programs | Every minute, and right after an action on them |
+| Connection status | Every minute |
 | Live power | Every 10 minutes |
 | Energy | Every hour, at the fifth minute |
 | Energy contract | Every day |
 
-- A change made in the Voltalis application therefore appears within one minute.
+- A change made to a device or a program in the Voltalis application therefore appears within one minute.
 - A device added to your Voltalis account appears by itself within one minute. Its connection status is added once Voltalis gives it, and its energy at the next hour.
 - If you turn off **Enable polling for changes** in the system options of the entry, use the `homeassistant.update_entity` action to update the data. Do not do it more often than the table above: Voltalis could limit your account.
 
@@ -599,7 +600,7 @@ If your devices are not appearing:
 
 ### Removing an Old Device
 
-A device removed from your Voltalis account stays in Home Assistant, as unavailable: Voltalis can also leave it out for a while, and deleting it would lose its settings. To delete it, open its page in **Settings** > **Devices & Services**, then choose **⋮** > **Delete**. Home Assistant refuses to delete a device that Voltalis still returns.
+A device removed from your Voltalis account stays in Home Assistant, as unavailable: Voltalis can also leave it out for a while, and deleting it would lose its settings. To delete it, open its page in **Settings** > **Devices & Services**, then choose **⋮** > **Delete**. Home Assistant refuses to delete a device that is still in use.
 
 ### The Site Was Not Found
 
@@ -635,7 +636,7 @@ To [report an issue](https://github.com/ppaglier/voltalis-homeassistant/issues),
 1. Go to **Settings** > **Devices & Services** > **Voltalis**
 2. Next to your entry, choose **⋮** > **Download diagnostics**
 
-The file holds the options, the last data received from Voltalis and the last errors. Your credentials, your site number and the names of your devices, programs and contract are hidden. It still holds your energy of the day and the internal numbers of your devices: read it before you share it.
+The file holds the options, the last data received from Voltalis and the last errors. Your credentials, your site number, your energy supplier and the names of your devices, programs and contract are hidden. It still holds your consumption, the power, prices and hours of your contract, and the internal numbers of your devices, programs and contract: read it before you share it.
 
 ### Help Us Detect Load Shedding
 
@@ -680,16 +681,16 @@ This integration communicates directly with the Voltalis API using your credenti
 
 ## Supported Devices
 
-This integration supports all devices that are compatible with the Voltalis ecosystem, including:
+This integration supports the heaters and the water heaters managed by Voltalis. The other types of devices are ignored:
 
 - **Voltalis Modulator (Wire)**: Connected heating modulators for wire-controlled heaters
-  - Provides: Climate entity, all sensors, device preset selector
+  - Provides: Climate entity, all device sensors, device preset selector, device switch
 - **Voltalis Modulator (Relay)**: Connected heating modulators for relay-controlled heaters
-  - Provides: Climate entity, all sensors, device preset selector
+  - Provides: Climate entity, all device sensors, device preset selector, device switch
 - **Water Heaters**: Water heating devices with Voltalis modulators
-  - Provides: Water heater entity, consumption sensor, connection status sensor, device preset selector
+  - Provides: Water heater entity, all device sensors, device preset selector, device switch
 
-All devices provide energy consumption and connection status monitoring. Heating devices additionally provide full climate control with thermostat functionality. A global program selector is also available to control all devices simultaneously with predefined programs (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application).
+All devices provide energy consumption and connection status monitoring. Heating devices additionally provide full climate control with thermostat functionality. A global program selector is also available to control all devices simultaneously with predefined programs (No Program, Long Leave, Short Leave, Boost, or other programs created in the Voltalis application).
 
 ## Service Actions
 
@@ -819,6 +820,48 @@ automation:
       - service: voltalis.disable_manual_mode
         target:
           entity_id: climate.bedroom_heater
+
+# Save energy during peak hours
+automation:
+  - alias: "Eco during peak hours"
+    trigger:
+      - platform: state
+        entity_id: sensor.my_contract_current_tariff
+        to: "peak"
+    action:
+      - service: voltalis.set_manual_mode
+        target:
+          entity_id: climate.living_room_heater
+        data:
+          preset_mode: eco
+          duration_hours: 2
+
+# Select the "Long Leave" program when the alarm is armed for the holidays
+automation:
+  - alias: "Voltalis on holiday"
+    trigger:
+      - platform: state
+        entity_id: alarm_control_panel.home
+        to: "armed_vacation"
+    action:
+      - service: select.select_option
+        target:
+          entity_id: select.voltalis_program
+        data:
+          option: "quicksettings-longleave"
+
+# Be warned when a device is disconnected
+automation:
+  - alias: "Voltalis device disconnected"
+    trigger:
+      - platform: state
+        entity_id: sensor.bedroom_health_status
+        to: "nok"
+        for: "00:15:00"
+    action:
+      - service: notify.notify
+        data:
+          message: "The bedroom heater is no longer connected to Voltalis"
 ```
 
 ## Configuration Options

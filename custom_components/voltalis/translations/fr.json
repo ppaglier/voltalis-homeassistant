@@ -53,7 +53,6 @@
       "cannot_connect": "Impossible de se connecter à Voltalis",
       "unknown": "Une erreur inattendue est survenue",
       "missing_fields": "Tous les champs sont obligatoires",
-      "invalid_input": "Les données saisies sont invalides",
       "no_sites": "Aucun site trouvé pour ce compte Voltalis",
       "site_not_found": "Le site configuré pour cette entrée n'est plus disponible sur ce compte Voltalis",
       "site_already_configured": "Le site de ce compte est déjà configuré dans une autre entrée"
@@ -277,9 +276,6 @@
     },
     "invalid_answer": {
       "message": "Réponse inattendue de l'API Voltalis."
-    },
-    "api_unavailable": {
-      "message": "L'API Voltalis est indisponible."
     },
     "update_failed": {
       "message": "Les données Voltalis n'ont pas pu être mises à jour : {error}"

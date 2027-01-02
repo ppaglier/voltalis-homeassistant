@@ -383,10 +383,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             return_exceptions=True,
         )
         for result in results:
-            if isinstance(result, ConfigEntryNotReady) and not str(result):
-                # Home Assistant shows this message, and logs it once however many times the setup is retried
-                raise ConfigEntryNotReady(str(result.__cause__)) from result
             if isinstance(result, BaseException):
+                # Home Assistant shows its message, and logs it once however many times the setup is retried
                 raise result
 
         if self.entry.pref_disable_polling:

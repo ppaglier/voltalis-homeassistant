@@ -298,6 +298,11 @@ async def test_step_reconfigure_site_not_found(fixture: HomeAssistantFixture) ->
     assert result2["type"] == FlowResultType.FORM
     assert result2["errors"] == {"base": "site_not_found"}
 
+    # The account has access to the site again
+    fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+    result2 = await fixture.hass.config_entries.flow.async_configure(init_result["flow_id"], user_input=CREDENTIALS)
+    assert (result2["type"], result2["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+
 
 @pytest.mark.e2e
 @pytest.mark.parametrize("exception_type", ["invalid_auth", "cannot_connect", "unknown"])
@@ -390,6 +395,10 @@ async def test_form_refuses_an_empty_field(fixture: HomeAssistantFixture, field:
 
     assert result["type"] == FlowResultType.FORM
     assert result["errors"] == {"base": "missing_fields"}
+
+    fixture.voltalis_server.given_login_ok()
+    result = await fixture.hass.config_entries.flow.async_configure(init_result["flow_id"], user_input=CREDENTIALS)
+    assert result["type"] == FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.e2e
@@ -694,64 +703,51 @@ async def test_step_reauth_success(fixture: HomeAssistantFixture) -> None:
 
 
 @pytest.mark.e2e
-@pytest.mark.parametrize("exception_type", ["invalid_auth", "cannot_connect", "unknown"])
-async def test_step_reauth_errors(
+@pytest.mark.parametrize(
+    "source,reason",
+    [
+        (config_entries.SOURCE_RECONFIGURE, "reconfigure_successful"),
+        (config_entries.SOURCE_REAUTH, "reauth_successful"),
+    ],
+)
+@pytest.mark.parametrize(
+    "error,expected_error",
+    [
+        (VoltalisAuthenticationException("refused"), "invalid_auth"),
+        (HttpClientException("down"), "cannot_connect"),
+        (VoltalisSiteNotFoundException("none"), "no_sites"),
+        (ValueError("bug"), "unknown"),
+    ],
+)
+async def test_reconfigure_and_reauth_recover_from_an_error(
     fixture: HomeAssistantFixture,
-    exception_type: str,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    reason: str,
+    error: Exception,
+    expected_error: str,
 ) -> None:
-    """Test that errors are handled correctly in the reauth flow."""
+    """The entry only changes once the form is accepted."""
 
     fixture.voltalis_server.given_login_ok()
-
-    credentials = {
-        "username": "test@example.com",
-        "password": "secret",
-    }
-
-    # Start the first flow and create an entry
-    init_result = await fixture.hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="test@example.com_1", data={**CREDENTIALS, "password": "old", "site_id": "1"}
     )
-    assert init_result["type"] == FlowResultType.FORM
-    assert init_result["step_id"] == "user"
+    entry.add_to_hass(fixture.hass)
+    is_reauth = source == config_entries.SOURCE_REAUTH
+    form = await (entry.start_reauth_flow if is_reauth else entry.start_reconfigure_flow)(fixture.hass)
 
-    # Submit user input to complete the first flow
-    result = await fixture.hass.config_entries.flow.async_configure(
-        init_result["flow_id"],
-        user_input=credentials,
-    )
-    assert result["type"] == FlowResultType.CREATE_ENTRY
+    with monkeypatch.context() as context:
+        context.setattr(VoltalisClientAiohttp, "login", AsyncMock(side_effect=error))
+        result = await fixture.hass.config_entries.flow.async_configure(form["flow_id"], user_input=CREDENTIALS)
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": expected_error}
+    assert entry.data["password"] == "old"
 
-    # Now configure the server to fail auth for reauth
-    fixture.voltalis_server.given_login_failure(exception_type)
-
-    # Start a reauth flow
-    init_result2 = await fixture.hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_REAUTH, "entry_id": result["result"].entry_id}
-    )
-    assert init_result2["type"] == FlowResultType.FORM
-    assert init_result2["step_id"] == "reauth_confirm"
-
-    # Submit new credentials - should show form with error because authentication failed
-    new_credentials = credentials.copy()
-    new_credentials.update({"password": "newsecret"})
-
-    result2 = await fixture.hass.config_entries.flow.async_configure(
-        init_result2["flow_id"],
-        user_input=new_credentials,
-    )
-    assert result2["type"] == FlowResultType.FORM
-    assert isinstance(result2["errors"], dict), result2["errors"]
-    # Note: "unknown" error type in this test will also result in "cannot_connect" error
-    # because HTTP 500 errors from a real server become HttpClientException which maps to "cannot_connect"
-    expected_error = "cannot_connect" if exception_type == "unknown" else exception_type
-    assert result2["errors"]["base"] == expected_error
-
-    # Verify the entry was NOT updated (since auth failed)
-    updated_entry = fixture.hass.config_entries.async_get_entry(result["result"].entry_id)
-    assert updated_entry is not None
-    assert updated_entry.data["username"] == credentials["username"]
-    assert updated_entry.data["password"] == credentials["password"]
+    result = await fixture.hass.config_entries.flow.async_configure(form["flow_id"], user_input=CREDENTIALS)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, reason)
+    assert entry.data["password"] == CREDENTIALS["password"]
+    assert entry.unique_id == "test@example.com_1"
 
 
 @pytest.mark.e2e
@@ -947,9 +943,8 @@ async def test_step_reconfigure_of_a_legacy_entry_does_not_duplicate_a_site(fixt
     fixture.voltalis_server.given_login_ok()
     legacy = MockConfigEntry(domain=DOMAIN, data={"username": "old@example.com", "password": "secret"})
     legacy.add_to_hass(fixture.hass)
-    MockConfigEntry(
-        domain=DOMAIN, data={"username": "new@example.com", "password": "secret", "site_id": "1"}
-    ).add_to_hass(fixture.hass)
+    other = MockConfigEntry(domain=DOMAIN, data={"username": "new@example.com", "password": "secret", "site_id": "1"})
+    other.add_to_hass(fixture.hass)
 
     result = await legacy.start_reconfigure_flow(fixture.hass)
     result = await fixture.hass.config_entries.flow.async_configure(
@@ -958,6 +953,13 @@ async def test_step_reconfigure_of_a_legacy_entry_does_not_duplicate_a_site(fixt
     assert result["type"] == FlowResultType.FORM
     assert result["errors"] == {"base": "site_already_configured"}
     assert legacy.data["username"] == "old@example.com"
+
+    # The other entry is removed
+    await fixture.hass.config_entries.async_remove(other.entry_id)
+    result2 = await fixture.hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={"username": "new@example.com", "password": "secret"}
+    )
+    assert (result2["type"], result2["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
 
 
 @pytest.mark.e2e
@@ -982,6 +984,12 @@ async def test_options_flow_rejects_invalid_temperatures(fixture: HomeAssistantF
         await fixture.hass.config_entries.options.async_configure(
             form["flow_id"], user_input={"default_temp": float("nan")}
         )
+
+    result = await fixture.hass.config_entries.options.async_configure(
+        form["flow_id"], user_input={"climate_min_temp": 10.0, "climate_max_temp": 25.0}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert (entry.options["climate_min_temp"], entry.options["climate_max_temp"]) == (10.0, 25.0)
 
 
 @pytest.mark.e2e
