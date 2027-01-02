@@ -30,7 +30,7 @@ More detail in `docs/`:
 | A use case (read or write) | a handler in `lib/application/`, registered in `VoltalisModule.setup_handlers()` |
 | A Voltalis endpoint or field | `VoltalisProvider` + `VoltalisProviderVoltalisApi` + DTO + `VoltalisProviderStub` + `MockVoltalisServer` |
 | Periodic polling | a coordinator calling one handler |
-| An entity | `apps/home_assistant/entities/` + its platform file + translations (`strings.json`, `translations/en.json`, `translations/fr.json`) |
+| An entity | `apps/home_assistant/entities/` + its platform file + translations (`strings.json`, `translations/en.json`, `translations/fr.json`) + its icon (`icons.json`) |
 | A library enum shown to Home Assistant | its enum in `lib/` + both tables in `apps/home_assistant/converters.py` |
 
 Entities never call the provider directly: they go through a handler. `lib/` never imports `homeassistant`
@@ -186,7 +186,7 @@ class VoltalisDeviceCoordinator(BaseVoltalisCoordinator[dict[int, DeviceDto]]):
 **Key features**:
 - Map `Voltalis*Exception` to `UpdateFailed` (entities become unavailable)
 - Start the reauth flow on `VoltalisAuthenticationException`
-- Log errors once per outage (`_was_unavailable`)
+- Log only what Home Assistant does not: another kind of error during an outage, and unexpected errors
 - Notify all subscribed entities
 
 The HTTP client itself re-logs in and retries **once** on a 401. There is no exponential backoff
@@ -216,6 +216,14 @@ class VoltalisClimate(ClimateEntity):
 ```
 
 Entities are tested with **E2E tests** using HomeAssistantFixture.
+
+A new entity also needs its name in `strings.json` and `translations/`, and its icon in `icons.json`.
+
+### Quality scale
+
+`quality_scale.yaml` tells which [rules of Home Assistant](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+the integration follows. Update it with any change that affects a rule, and check the official list from time to time:
+rules are added to it.
 
 ### Fixtures
 
@@ -313,17 +321,17 @@ pytest --cache-clear
 When adding features, ensure:
 
 ### Security
-- ✅ Credentials stored in Home Assistant config entries (encrypted at rest)
+- ✅ Credentials stored in Home Assistant config entries (in clear text in the `.storage` folder: a limitation of Home Assistant, which offers no encrypted storage)
 - ✅ Passwords/tokens use `Pydantic.SecretStr` (auto-masked in logs)
-- ✅ All API responses validated with Pydantic (reject unexpected fields)
+- ✅ All API responses validated with Pydantic (unknown fields are ignored)
 - ✅ No credentials or tokens logged (even with `%s`)
 - ✅ HTTPS enforced for all API calls
 
 ### Observability
-- ✅ Coordinators use `_was_unavailable` flag to prevent log spam
+- ✅ An outage and its end are logged once, by Home Assistant
 - ✅ Errors logged with appropriate levels (not all INFO)
 - ✅ User-facing errors are actionable (not internal details)
-- ✅ No full payload logging (only status codes or error messages)
+- ✅ No full payload logging (only status codes or error messages), except the temporary load shedding capture, at debug level and on request
 
 ### Error Handling
 - ✅ Use Voltalis exceptions (VoltalisAuthenticationException, VoltalisConnectionException, etc.)

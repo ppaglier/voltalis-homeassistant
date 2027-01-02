@@ -14,7 +14,6 @@ class VoltalisSystemCaptureLoadSheddingButton(VoltalisSystemEntity, ButtonEntity
     """
 
     _attr_translation_key = "system_capture_load_shedding"
-    _attr_icon = "mdi:text-box-search-outline"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, entry: VoltalisConfigEntry) -> None:
@@ -26,4 +25,5 @@ class VoltalisSystemCaptureLoadSheddingButton(VoltalisSystemEntity, ButtonEntity
     async def async_press(self) -> None:
         """Log the raw Voltalis data."""
 
-        await self._voltalis_module.capture_load_shedding_handler.handle()
+        async with self._async_voltalis_action(error_key="capture_load_shedding_failed"):
+            await self._voltalis_module.capture_load_shedding_handler.handle()

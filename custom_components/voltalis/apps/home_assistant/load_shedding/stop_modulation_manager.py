@@ -7,6 +7,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from custom_components.voltalis.apps.home_assistant.running_actions import RunningActions
 from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.application.load_shedding.handlers.stop_modulation_handler import (
     StopModulationHandler,
@@ -32,7 +33,10 @@ class StopModulationManager:
 
     STORAGE_VERSION = 1
 
-    def __init__(self, *, hass: HomeAssistant, site_id: str, handler: StopModulationHandler) -> None:
+    def __init__(
+        self, *, hass: HomeAssistant, site_id: str, handler: StopModulationHandler, running_actions: RunningActions
+    ) -> None:
+        self._running_actions = running_actions
         self._handler = handler
         self._store: Store[StopModulationStorage] = Store(
             hass, self.STORAGE_VERSION, f"{DOMAIN}.{site_id}.stop_modulation"
@@ -51,6 +55,10 @@ class StopModulationManager:
     async def async_stop_modulation(self) -> None:
         """Stop the load shedding. Raise VoltalisStopModulationException if it is too early, or if it failed."""
 
+        # The date of a request that was sent must be stored, whatever happens to the caller
+        await self._running_actions.async_run(self._async_stop_modulation())
+
+    async def _async_stop_modulation(self) -> None:
         # Two presses at the same time must not both pass the cooldown check
         async with self._lock:
             try:

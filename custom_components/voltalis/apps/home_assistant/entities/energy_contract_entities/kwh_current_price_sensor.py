@@ -3,8 +3,8 @@ from typing import Callable
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.const import CURRENCY_EURO, UnitOfEnergy
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
     VoltalisEnergyContractEntity,
@@ -17,9 +17,6 @@ from custom_components.voltalis.lib.application.energy_contracts.queries.get_ene
     GetEnergyContractKwhCurrentPriceQuery,
 )
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
-from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_current_tariff_enum import (
-    EnergyContractCurrentTariffEnum,
-)
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 
 
@@ -29,7 +26,6 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = f"{CURRENCY_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"
     _attr_translation_key = "energy_contract_kwh_current_price"
-    _attr_icon = "mdi:currency-eur"
 
     def __init__(
         self,
@@ -41,25 +37,20 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             entry, energy_contract, entry.runtime_data.voltalis_home_assistant_module.energy_contract_coordinator
         )
         self.__date_provider = self._voltalis_module.date_provider
-        self.__current_mode: EnergyContractCurrentTariffEnum | None = None
         self.__unsub: Callable | None = None
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.__current_mode
-        if current is not None:
-            if current == EnergyContractCurrentTariffEnum.PEAK:
-                return "mdi:gauge-full"
-            if current == EnergyContractCurrentTariffEnum.OFF_PEAK:
-                return "mdi:gauge-low"
-            return "mdi:gauge"
-        return "mdi:gauge-empty"
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator, without waiting for the next minute."""
+
+        self.hass.async_create_task(self.__update(self.__date_provider.get_now()))
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
 
     async def __update(self, _: datetime) -> None:
-        energy_contract = self._voltalis_module.energy_contract_coordinator.data.get(self._energy_contract.id)
+        energy_contract = self._current_energy_contract
         if energy_contract is None:
-            self._voltalis_module.logger.warning("Energy contract with id %s is None", self._energy_contract.id)
+            self._voltalis_module.logger.debug("Energy contract with id %s is None", self._energy_contract.id)
             return
 
         current_mode = await self._voltalis_module.get_energy_contract_current_tariff_handler.handle(
@@ -77,9 +68,8 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             )
         )
 
-        self.__current_mode = current_mode
-
-        if new_value is None or self._attr_native_value == new_value:
+        # Without a price, the state becomes unknown: the price of the other tariff would be wrong
+        if self._attr_native_value == new_value:
             return
 
         self._attr_native_value = new_value
@@ -94,11 +84,14 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         )
 
         await self.__update(self.__date_provider.get_now())
+        # Last, because it writes the state
+        await super().async_added_to_hass()
 
     async def async_will_remove_from_hass(self) -> None:
         if self.__unsub:
             self.__unsub()
             self.__unsub = None
+        await super().async_will_remove_from_hass()
 
     # ------------------------------------------------------------------
     # Availability handling override

@@ -42,6 +42,14 @@ class VoltalisEnergyContractEntity(VoltalisBaseEntity):
         )
 
     @property
+    def _current_energy_contract(self) -> EnergyContract | None:
+        """
+        Get the current contract of the site. Its id changes when the contract is renewed or replaced: the entities
+        belong to the site and follow it.
+        """
+        return next(iter(self.coordinator.data.values()), None)
+
+    @property
     def unique_internal_name(self) -> str:
         """Return a unique internal name for the entity."""
         return f"{self._energy_contract.name.lower()}_{self._attr_unique_id}"
@@ -75,7 +83,7 @@ class VoltalisEnergyContractEntity(VoltalisBaseEntity):
         - Energy contract data exists for this entity AND
         - Subclass-specific data is present.
         """
-        data = self.coordinator.data.get(self._energy_contract.id)
+        data = self._current_energy_contract
         if data is None:
             return False
         return self.coordinator.last_update_success and self._is_available_from_data(data)

@@ -14,6 +14,7 @@ from custom_components.voltalis.lib.domain.devices_management.climates.manual_se
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device_builder import DeviceBuilder
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisManualSettingException
 
 
 @pytest.mark.unit
@@ -63,7 +64,7 @@ async def test_disable_manual_mode_with_no_manual_setting(fixture: DeviceManagem
     fixture.given_manual_settings([])
 
     # When / Then
-    with pytest.raises(ValueError, match="does not support manual settings") as exc_info:
+    with pytest.raises(VoltalisManualSettingException, match="does not support manual settings") as exc_info:
         await fixture.disable_manual_mode_handler.handle(
             DisableManualModeCommand(
                 device=DeviceDto.from_device(device, None),

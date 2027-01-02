@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import device_registry, entity_registry, issue_registry
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -147,6 +147,70 @@ async def test_upgrade_from_0_6_keeps_entity_ids_on_a_multi_site_account(fixture
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("has_duplicates", [False, True])
+async def test_upgrade_keeps_the_devices_and_entities_without_site(
+    fixture: HomeAssistantFixture, has_duplicates: bool
+) -> None:
+    """The first versions did not use the site. Duplicates come from an upgrade that was interrupted."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"test@example.com_{SITE_ID}",
+        title=f"test@example.com ({SITE_ID})",
+        data={"username": "test@example.com", "password": "secret", "site_id": SITE_ID},
+    )
+    entry.add_to_hass(fixture.hass)
+    dev_reg = device_registry.async_get(fixture.hass)
+    ent_reg = entity_registry.async_get(fixture.hass)
+    # These IDs must differ from the one of the site
+    contract = (
+        EnergyContractBuilder()
+        .with_id(1)
+        .with_subscriber_id(100)
+        .with_type(EnergyContractTypeEnum.PEAK_OFF_PEAK)
+        .build()
+    )
+    fixture.voltalis_server.given_energy_contracts([contract])
+
+    def create(prefix: str, entity_suffix: str, object_id: str) -> tuple[str, str]:
+        device = dev_reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, prefix)})
+        entity = ent_reg.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            f"{prefix}_{entity_suffix}",
+            config_entry=entry,
+            device_id=device.id,
+            suggested_object_id=object_id,
+        )
+        return device.id, entity.entity_id
+
+    heater_id, heater_entity_id = create("2", "device_connected", "old_heater")
+    contract_id, contract_entity_id = create(f"{contract.subscriber_id}", "energy_contract_current_mode", "old_tariff")
+    duplicate_ids: list[tuple[str, str]] = []
+    if has_duplicates:
+        duplicate_ids = [
+            create(f"{SITE_ID}_2", "device_health_status", "new_heater"),
+            create(f"{SITE_ID}_energy_contract", "current_tariff", "new_tariff"),
+        ]
+
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    for suffix, device_id in (("2", heater_id), ("energy_contract", contract_id)):
+        device_entry = dev_reg.async_get_device_by_identifier((DOMAIN, f"{SITE_ID}_{suffix}"), entry.entry_id)
+        assert device_entry is not None and device_entry.id == device_id
+    for unique_id, entity_id in (
+        (f"{SITE_ID}_2_device_health_status", heater_entity_id),
+        (f"{SITE_ID}_energy_contract_current_tariff", contract_entity_id),
+    ):
+        assert ent_reg.async_get_entity_id("sensor", DOMAIN, unique_id) == entity_id
+        assert fixture.hass.states.get(entity_id) is not None
+    for device_id, entity_id in duplicate_ids:
+        assert dev_reg.async_get(device_id) is None
+        assert ent_reg.async_get(entity_id) is None
+
+
+@pytest.mark.e2e
 async def test_setup_fails_when_the_site_is_no_longer_on_the_account(fixture: HomeAssistantFixture) -> None:
     """A site removed from the account must stop the setup with an error, not retry forever."""
 
@@ -163,6 +227,61 @@ async def test_setup_fails_when_the_site_is_no_longer_on_the_account(fixture: Ho
 
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert entry.reason is not None and "Site 2 is no longer available" in entry.reason
+    issue_id = f"site_not_found_{entry.entry_id}"
+    issue = issue_registry.async_get(fixture.hass).async_get_issue(DOMAIN, issue_id)
+    # Linked to the entry: Home Assistant hides it while the entry is disabled
+    assert issue is not None and issue.config_entry_id == entry.entry_id
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_removed", [True, False])
+async def test_the_repair_of_a_missing_site_ends(fixture: HomeAssistantFixture, is_removed: bool) -> None:
+    """The user removed the entry, or has access to the site again."""
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com_2",
+        title="test@example.com (2)",
+        data={"username": "test@example.com", "password": "secret", "site_id": "2"},
+    )
+    entry.add_to_hass(fixture.hass)
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+    issues = issue_registry.async_get(fixture.hass)
+    issue_id = f"site_not_found_{entry.entry_id}"
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+
+    if is_removed:
+        await fixture.hass.config_entries.async_remove(entry.entry_id)
+    else:
+        fixture.voltalis_server.given_login_ok(other_site_ids=["2"])
+        await fixture.hass.config_entries.async_reload(entry.entry_id)
+        assert entry.state is ConfigEntryState.LOADED
+    await fixture.hass.async_block_till_done()
+
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+
+@pytest.mark.e2e
+async def test_setup_fails_when_the_account_has_no_site(fixture: HomeAssistantFixture) -> None:
+    """An entry created before multi-site support has no site of its own to name in the error."""
+
+    fixture.voltalis_server.given_account_payload({"defaultSite": None, "otherSites": []})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="test@example.com",
+        title="test@example.com",
+        data={"username": "test@example.com", "password": "secret"},
+    )
+    entry.add_to_hass(fixture.hass)
+
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert entry.error_reason_translation_key == "no_sites"
+    issues = issue_registry.async_get(fixture.hass)
+    assert issues.async_get_issue(DOMAIN, f"site_not_found_{entry.entry_id}") is not None
 
 
 @pytest.mark.e2e

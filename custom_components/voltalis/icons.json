@@ -1,4 +1,100 @@
 {
+  "entity": {
+    "button": {
+      "system_capture_load_shedding": {
+        "default": "mdi:text-box-search-outline"
+      },
+      "system_stop_load_shedding": {
+        "default": "mdi:transmission-tower-off"
+      }
+    },
+    "select": {
+      "device_preset": {
+        "default": "mdi:playlist-edit",
+        "state": {
+          "comfort": "mdi:home-thermometer",
+          "eco": "mdi:leaf",
+          "away": "mdi:snowflake-alert",
+          "temperature": "mdi:thermometer",
+          "on": "mdi:flash-outline",
+          "none": "mdi:power",
+          "auto": "mdi:autorenew"
+        }
+      },
+      "system_program": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "sensor": {
+      "device_current_mode": {
+        "default": "mdi:eye-off",
+        "state": {
+          "comfort": "mdi:home-thermometer",
+          "eco": "mdi:leaf",
+          "away": "mdi:snowflake-alert",
+          "temperature": "mdi:thermometer",
+          "on": "mdi:flash-outline",
+          "none": "mdi:power",
+          "auto": "mdi:autorenew"
+        }
+      },
+      "device_health_status": {
+        "default": "mdi:network-outline",
+        "state": {
+          "ok": "mdi:check-network-outline",
+          "test_in_progress": "mdi:console-network-outline",
+          "no_consumption": "mdi:minus-network-outline",
+          "comm_error": "mdi:help-network-outline",
+          "nok": "mdi:close-network-outline"
+        }
+      },
+      "device_programming": {
+        "default": "mdi:calendar-minus",
+        "state": {
+          "default": "mdi:calendar-blank-outline",
+          "user": "mdi:calendar-account-outline",
+          "manual": "mdi:calendar-edit-outline",
+          "quick": "mdi:calendar-clock-outline"
+        }
+      },
+      "energy_contract_current_tariff": {
+        "default": "mdi:calendar-minus",
+        "state": {
+          "base": "mdi:sort-calendar-today",
+          "peak": "mdi:sort-calendar-descending",
+          "off-peak": "mdi:sort-calendar-ascending"
+        }
+      },
+      "energy_contract_kwh_current_price": {
+        "default": "mdi:currency-eur"
+      },
+      "energy_contract_kwh_off-peak_price": {
+        "default": "mdi:currency-eur"
+      },
+      "energy_contract_kwh_peak_price": {
+        "default": "mdi:currency-eur"
+      },
+      "energy_contract_kwh_price": {
+        "default": "mdi:currency-eur"
+      },
+      "energy_contract_subscribed_power": {
+        "default": "mdi:meter-electric"
+      },
+      "system_stop_load_shedding_available_at": {
+        "default": "mdi:timer-lock-open-outline"
+      }
+    },
+    "water_heater": {
+      "water_heater": {
+        "default": "mdi:water-boiler-alert",
+        "state": {
+          "on": "mdi:water-boiler",
+          "off": "mdi:water-boiler-off",
+          "auto": "mdi:water-boiler-auto"
+        }
+      }
+    }
+  },
   "services": {
     "set_manual_mode": {
       "service": "mdi:hand-back-right"

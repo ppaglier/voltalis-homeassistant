@@ -17,7 +17,6 @@ from custom_components.voltalis.lib.domain.energy_contracts.live_power import Li
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
-from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClient
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_device import (
     VOLTALIS_DEVICE_MODE_MAPPING,
     VoltalisDeviceDto,
@@ -72,7 +71,7 @@ class MockVoltalisServer:
         self.__voltalis_api.stop_server()
         await self.__client_session.close()
 
-    def get_client(self, *, logger: logging.Logger | None = None) -> HttpClient:
+    def get_client(self, *, logger: logging.Logger | None = None) -> VoltalisClientAiohttp:
         """Returns the HTTP client of the mocked server"""
 
         if not self.__voltalis_api.is_server_running():
@@ -197,6 +196,17 @@ class MockVoltalisServer:
             ),
         )
 
+    def given_logout_failure(self) -> None:
+        """Make the logout fail, as if Voltalis was down."""
+
+        self.__voltalis_api.set_request_handler(
+            url="/auth/logout",
+            method="DELETE",
+            new_request_handler=MockHttpServer.RequestHandler(
+                handle=lambda body, config: MockHttpServer.StubResponse(status_code=503)
+            ),
+        )
+
     def given_login_failure(self, error_type: str = "invalid_auth") -> None:
         """Configure the mock server to fail login with the specified error type.
 
@@ -243,6 +253,9 @@ class MockVoltalisServer:
                             "prog_type": ProgramTypeEnum.MANUAL if manual_setting.enabled else ProgramTypeEnum.DEFAULT,
                             "is_on": manual_setting.is_on,
                             "mode": manual_setting.mode if manual_setting.enabled else device.programming.mode,
+                            "temperature_target": manual_setting.temperature_target
+                            if manual_setting.enabled and manual_setting.mode is DeviceModeEnum.TEMPERATURE
+                            else device.programming.temperature_target,
                         }
                     )
                     device = device.model_copy(update={"programming": updated_programming})
@@ -313,7 +326,9 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_devices_energy_records(self, devices_energy_records: dict[int, list[EnergyRecord]]) -> None:
+    def given_devices_energy_records(
+        self, devices_energy_records: dict[int, list[EnergyRecord]], *, status_code: int = 200
+    ) -> None:
         self.__voltalis_provider.set_devices_energy(devices_energy_records)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
@@ -336,7 +351,7 @@ class MockVoltalisServer:
             )
 
             return MockHttpServer.StubResponse(
-                status_code=200,
+                status_code=status_code,
                 data=voltalis_devices_energy_records,
             )
 
@@ -408,7 +423,7 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_energy_contracts(self, energy_contracts: list[EnergyContract]) -> None:
+    def given_energy_contracts(self, energy_contracts: list[EnergyContract], *, status_code: int = 200) -> None:
         self.__voltalis_provider.set_energy_contracts(energy_contracts)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
@@ -419,7 +434,7 @@ class MockVoltalisServer:
             ]
 
             return MockHttpServer.StubResponse(
-                status_code=200,
+                status_code=status_code,
                 data=voltalis_energy_contracts,
             )
 

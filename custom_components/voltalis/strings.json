@@ -34,6 +34,18 @@
           "username": "The email address associated with your Voltalis account.",
           "password": "The password for your Voltalis account."
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to Voltalis again",
+        "description": "Voltalis refused the credentials of this entry. Enter them again.",
+        "data": {
+          "username": "Email address",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The email address associated with your Voltalis account.",
+          "password": "The password for your Voltalis account."
+        }
       }
     },
     "error": {
@@ -41,13 +53,15 @@
       "cannot_connect": "Failed to connect to Voltalis",
       "unknown": "Unexpected error occurred",
       "missing_fields": "All fields are required",
-      "invalid_input": "Invalid input data",
       "no_sites": "No site found for this Voltalis account",
-      "site_not_found": "The site configured for this entry is no longer available on this Voltalis account"
+      "site_not_found": "The site configured for this entry is no longer available on this Voltalis account",
+      "site_already_configured": "The site of this account is already configured in another entry"
     },
     "abort": {
       "already_configured": "All the sites of this account are already configured",
-      "reconfigure_successful": "Configuration updated successfully"
+      "reconfigure_successful": "Configuration updated successfully",
+      "reauth_successful": "Configuration updated successfully",
+      "entry_removed": "This entry was removed"
     }
   },
   "options": {
@@ -75,6 +89,9 @@
           "default_water_heater_temp": "Default target temperature for water heater (Celsius)."
         }
       }
+    },
+    "error": {
+      "invalid_temperature_range": "The minimum temperature must be lower than the maximum temperature"
     }
   },
   "entity": {
@@ -119,6 +136,15 @@
       "statistic_energy_off-peak": {
         "name": "Energy (Off-Peak)"
       },
+      "entity_id_energy_daily": {
+        "name": "Daily energy"
+      },
+      "entity_id_energy_daily_peak": {
+        "name": "Daily energy (Peak)"
+      },
+      "entity_id_energy_daily_off-peak": {
+        "name": "Daily energy (Off-Peak)"
+      },
       "device_energy_daily": {
         "name": "Energy today (1 h delay)"
       },
@@ -145,7 +171,8 @@
           "away": "Away/Frost protection",
           "temperature": "Temperature",
           "on": "On",
-          "none": "Off"
+          "none": "Off",
+          "auto": "Auto"
         }
       },
       "energy_contract_subscribed_power": {
@@ -234,6 +261,48 @@
     },
     "stop_load_shedding_failed": {
       "message": "Voltalis did not pause the load shedding. You can try again from {available_at}."
+    },
+    "action_failed": {
+      "message": "Voltalis could not apply the change: {error}"
+    },
+    "capture_load_shedding_failed": {
+      "message": "The load shedding data could not be recorded: Voltalis returned none. Try again later."
+    },
+    "temperature_out_of_range": {
+      "message": "The temperature {temperature} °C is not between {min_temp} °C and {max_temp} °C."
+    },
+    "mode_not_supported": {
+      "message": "The mode {mode} is not available for this device. Available modes: {modes}."
+    },
+    "quick_boost_not_supported": {
+      "message": "This device cannot be boosted: it has no comfort, on or temperature mode."
+    },
+    "integration_stopping": {
+      "message": "The Voltalis integration is stopping or reloading: try again afterwards."
+    },
+    "program_not_found": {
+      "message": "The program {program} no longer exists."
+    },
+    "invalid_credentials": {
+      "message": "Voltalis refused the credentials."
+    },
+    "cannot_connect": {
+      "message": "Unable to connect to the Voltalis API."
+    },
+    "invalid_answer": {
+      "message": "Unexpected answer from the Voltalis API."
+    },
+    "update_failed": {
+      "message": "Voltalis data could not be updated: {error}"
+    },
+    "site_not_found": {
+      "message": "Site {site_id} is no longer available on this Voltalis account. Remove this entry, or reconfigure it with an account that manages this site."
+    },
+    "no_sites": {
+      "message": "No site found for this Voltalis account."
+    },
+    "manual_setting_not_supported": {
+      "message": "This device does not support manual settings."
     }
   },
   "services": {
@@ -265,13 +334,19 @@
       "fields": {
         "temperature": {
           "name": "Temperature",
-          "description": "The target temperature for boost mode. If not specified, uses comfort mode."
+          "description": "The target temperature for boost mode. If not specified, raises the current target temperature or uses comfort mode."
         },
         "duration_hours": {
           "name": "Duration (hours)",
           "description": "How long to boost heating (in hours, fractions allowed, e.g. 0.5 for 30 min). Default is 2 hours."
         }
       }
+    }
+  },
+  "issues": {
+    "site_not_found": {
+      "title": "The site of {title} was not found",
+      "description": "The Voltalis account of the entry {title} no longer manages its site, so its devices are unavailable.\n\nIf you changed account, reconfigure the entry with the account that manages this site. Otherwise, remove the entry."
     }
   }
 }

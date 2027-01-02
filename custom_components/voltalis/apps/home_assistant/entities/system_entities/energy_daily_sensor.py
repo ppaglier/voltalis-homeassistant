@@ -3,7 +3,6 @@ from typing import Literal
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import callback
-from homeassistant.util import slugify
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_system_entity import (
@@ -11,7 +10,6 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import (
     VoltalisConfigEntry,
-    get_system_device_name,
 )
 
 
@@ -32,13 +30,8 @@ class VoltalisSystemEnergyDailySensor(VoltalisSystemEntity, SensorEntity):  # py
         suffix = f"_{sensor_type}" if sensor_type else ""
         self.__sensor_type = sensor_type
         self._attr_translation_key = f"system_energy_daily{suffix}"
-        # Keep the entity ID the sensor had before its name mentioned the one-hour delay
-        # (sensor.voltalis_daily_energy, or sensor.voltalis_<site_id>_daily_energy when the account has several sites)
-        device_name = get_system_device_name(
-            site_id=entry.runtime_data.site_id,
-            has_several_sites=entry.runtime_data.has_several_sites,
-        )
-        self.entity_id = f"sensor.{slugify(device_name)}_daily_energy{suffix.replace('-', '_')}"
+        # The entity ID does not mention the one-hour delay, unlike the name
+        self._object_id_translation_key = f"entity_id_energy_daily{suffix}"
         super().__init__(
             entry,
             entry.runtime_data.voltalis_home_assistant_module.device_energy_daily_coordinator,

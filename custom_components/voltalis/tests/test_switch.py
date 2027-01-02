@@ -1,6 +1,7 @@
 """E2E tests for the Voltalis switch platform."""
 
 from collections.abc import AsyncGenerator
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.switch.const import DOMAIN as SWITCH_DOMAIN
@@ -8,6 +9,7 @@ from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON, STATE_OFF, ST
 from homeassistant.core import HomeAssistant
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
 
 
 @pytest.mark.e2e
@@ -58,6 +60,29 @@ async def test_switch_turn_on(
     # Verify state changed in HA
     state = fixture.get_entity_state(entity_id)
     fixture.compare_data(state.state, expected_state)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "available_modes,expected_mode",
+    [
+        ([DeviceModeEnum.COMFORT, DeviceModeEnum.ON], DeviceModeEnum.ON),
+        ([DeviceModeEnum.ECO, DeviceModeEnum.COMFORT], DeviceModeEnum.COMFORT),
+        ([DeviceModeEnum.ECO, DeviceModeEnum.TEMPERATURE], DeviceModeEnum.TEMPERATURE),
+        ([DeviceModeEnum.AWAY, DeviceModeEnum.ECO], DeviceModeEnum.ECO),
+    ],
+)
+async def test_switch_turns_on_with_a_mode_of_the_device(
+    fixture: HomeAssistantFixture, available_modes: list[DeviceModeEnum], expected_mode: DeviceModeEnum
+) -> None:
+    """Regression: the comfort mode was sent to a device that does not have it."""
+
+    device = fixture.voltalis_server.get_storage()["devices"][1]
+    fixture.voltalis_server.given_devices([device.model_copy(update={"available_modes": available_modes})])
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+
+    await fixture.async_call_service(SWITCH_DOMAIN, SERVICE_TURN_ON, "switch.heater_1_device_switch")
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1].mode is expected_mode
 
 
 @pytest.mark.e2e
@@ -118,6 +143,17 @@ async def test_switch_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     switch_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in switch_entity.attributes or switch_entity.attributes.get("icon") is None
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("service", [SERVICE_TURN_ON, SERVICE_TURN_OFF])
+async def test_switch_shows_the_change_without_waiting(fixture: HomeAssistantFixture, service: str) -> None:
+    """Regression: turning off was only shown at the next refresh."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    with patch.object(coordinator, "async_refresh") as refresh:
+        await fixture.async_call_service(SWITCH_DOMAIN, service, "switch.heater_1_device_switch")
+    refresh.assert_called_once()
 
 
 # We can't use the module-level because of the hass fixture scope

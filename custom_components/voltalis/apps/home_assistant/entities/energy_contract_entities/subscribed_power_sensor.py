@@ -15,7 +15,6 @@ class VoltalisEnergyContractSubscribedPowerSensor(VoltalisEnergyContractEntity, 
     _attr_device_class = SensorDeviceClass.APPARENT_POWER
     _attr_native_unit_of_measurement = UnitOfApparentPower.KILO_VOLT_AMPERE
     _attr_translation_key = "energy_contract_subscribed_power"
-    _attr_icon = "mdi:meter-electric"
 
     def __init__(self, entry: VoltalisConfigEntry, energy_contract: EnergyContract) -> None:
         """Initialize the energy contract subscribed power sensor."""
@@ -27,17 +26,17 @@ class VoltalisEnergyContractSubscribedPowerSensor(VoltalisEnergyContractEntity, 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
 
-        energy_contract = self._voltalis_module.energy_contract_coordinator.data.get(self._energy_contract.id)
+        energy_contract = self._current_energy_contract
         if energy_contract is None:
-            self._voltalis_module.logger.warning("Energy contract with id %s is None", self._energy_contract.id)
+            self._voltalis_module.logger.debug("Energy contract with id %s is None", self._energy_contract.id)
+            super()._handle_coordinator_update()
             return
 
         new_value = energy_contract.subscribed_power
-        if new_value is None or self._attr_native_value == new_value:
-            return
-
-        self._attr_native_value = new_value
-        self.async_write_ha_state()
+        if new_value is not None:
+            self._attr_native_value = new_value
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override

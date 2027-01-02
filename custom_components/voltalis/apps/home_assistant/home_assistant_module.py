@@ -1,11 +1,13 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import cast
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers import device_registry, entity_registry, issue_registry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.recorder import DATA_INSTANCE
 from homeassistant.util import dt as dt_util
@@ -31,6 +33,7 @@ from custom_components.voltalis.apps.home_assistant.load_shedding.stop_modulatio
     StopModulationManager,
 )
 from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
+from custom_components.voltalis.apps.home_assistant.running_actions import RunningActions
 from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
     VoltalisEnergyStatisticsPublisher,
 )
@@ -56,8 +59,10 @@ from custom_components.voltalis.const import (
     VOLTALIS_API_BASE_URL,
     LogLevelEnum,
 )
+from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
+    VoltalisException,
     VoltalisSiteNotFoundException,
     VoltalisValidationException,
 )
@@ -86,12 +91,17 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         Platform.BUTTON,
     ]
 
+    SITE_NOT_FOUND_ISSUE = "site_not_found"
+
     def __init__(self) -> None:
         """
         We can't do anything in the constructor,
         as we need to initialize the module asynchronously in async_setup_entry.
         """
         self.energy_statistics_publisher: VoltalisEnergyStatisticsPublisher | None = None
+        self.__coordinators: list[BaseVoltalisCoordinator] = []
+        self.__stop_time_trackings: list[Callable[[], None]] = []
+        self.__are_platforms_loaded = False
 
     async def async_setup_entry(
         self,
@@ -131,9 +141,33 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         # Initialize the Home Assistant specific setup
         self.hass = hass
+        self.running_actions = RunningActions(self.hass)
         self.entry = entry
+        # Home Assistant does not unload the entries when it stops. The next actions are not refused: an automation can
+        # be triggered by the shutdown
+        entry.async_on_unload(hass.async_add_shutdown_job(HassJob(self.running_actions.async_wait)))
 
         self.hass.data.setdefault(DOMAIN, {})
+
+        # Home Assistant keeps the data of a failed setup: the diagnostics would show them after another failure
+        if hasattr(entry, "runtime_data"):
+            del entry.runtime_data
+
+        try:
+            await self.__async_load_entry()
+        except BaseException:
+            # Home Assistant does not unload an entry whose setup failed: leave no timer and no open session behind
+            await self.__unload_publishers()
+            if self.__are_platforms_loaded:
+                await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)
+            await self.__unload_coordinators()
+            await self.__async_logout()
+            raise
+
+        return True
+
+    async def __async_load_entry(self) -> None:
+        """Log in, then load everything that depends on the site of the entry."""
 
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
@@ -153,18 +187,23 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             sites = await self._voltalis_client.check_site(current_site_id)
         except VoltalisAuthenticationException as err:
             # Home Assistant starts the reauth flow for us
-            raise ConfigEntryAuthFailed("Invalid Voltalis credentials") from err
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="invalid_credentials") from err
         except (HttpClientException, TimeoutError) as err:
             # Home Assistant retries the setup later
-            raise ConfigEntryNotReady("Unable to connect to the Voltalis API") from err
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="cannot_connect") from err
         except VoltalisValidationException as err:
             # The answer may be fixed on the Voltalis side: Home Assistant retries the setup later
-            raise ConfigEntryNotReady("Unexpected answer from the Voltalis API") from err
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="invalid_answer") from err
         except VoltalisSiteNotFoundException as err:
             # Retrying cannot help: the user has to remove the entry (or give back access to the site)
+            self.__create_site_not_found_issue()
             raise ConfigEntryError(
-                f"{err} Remove this entry, or reconfigure it with an account that manages this site."
+                translation_domain=DOMAIN,
+                translation_key="site_not_found" if site_id is not None else "no_sites",
+                translation_placeholders={"site_id": site_id} if site_id is not None else None,
             ) from err
+
+        self.delete_site_not_found_issue(hass=self.hass, entry=self.entry)
 
         # ✅ store config entry data with reference to the module and coordinators
         self.entry.runtime_data = VoltalisConfigEntryData(
@@ -180,6 +219,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             hass=self.hass,
             site_id=current_site_id,
             handler=self.stop_modulation_handler,
+            running_actions=self.running_actions,
         )
         await self.stop_modulation_manager.async_load()
 
@@ -190,13 +230,83 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         # forward setup to sensor platform
         await self.hass.config_entries.async_forward_entry_setups(self.entry, self.PLATFORMS)
+        self.__are_platforms_loaded = True
 
         # Cleanup devices without entities to prevent shadow devices after initial setup
         self.cleanup_empty_devices()
 
+        self.__reload_on_new_contract_type()
+
         self.__load_publishers()
 
-        return True
+    @property
+    def coordinators(self) -> list[BaseVoltalisCoordinator]:
+        """Every coordinator, empty when the setup failed before they were created."""
+        return self.__coordinators
+
+    def __create_site_not_found_issue(self) -> None:
+        """Show the missing site in the repairs: only the user can fix it."""
+
+        issue_registry.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{self.SITE_NOT_FOUND_ISSUE}_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=issue_registry.IssueSeverity.ERROR,
+            translation_key=self.SITE_NOT_FOUND_ISSUE,
+            translation_placeholders={"title": self.entry.title},
+            # Hides the issue while the entry is disabled
+            config_entry_id=self.entry.entry_id,
+        )
+
+    @classmethod
+    def delete_site_not_found_issue(cls, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> None:
+        """Remove the repair, if there is one: the site is back, or the entry was removed."""
+
+        issue_registry.async_delete_issue(hass, DOMAIN, f"{cls.SITE_NOT_FOUND_ISSUE}_{entry.entry_id}")
+
+    def __reload_on_new_contract_type(self) -> None:
+        """
+        Reload the entry when the contract sensors have to be created: the site gets its first contract, one of another
+        type, or a new one after the user deleted the device of the previous one.
+        """
+
+        coordinator = self.energy_contract_coordinator
+
+        def get_type() -> EnergyContractTypeEnum | None:
+            return next((contract.type for contract in coordinator.data.values()), None)
+
+        def is_device_deleted() -> bool:
+            identifier = (DOMAIN, f"{self.entry.runtime_data.site_id}_energy_contract")
+            registry = device_registry.async_get(self.hass)
+            return registry.async_get_device_by_identifier(identifier, self.entry.entry_id) is None
+
+        initial_type = get_type()
+
+        @callback
+        def reload_if_needed() -> None:
+            # Without any contract, the sensors stay unavailable: the contract can come back
+            current_type = get_type()
+            if current_type is None or self.entry.state is not ConfigEntryState.LOADED:
+                return
+            if current_type != initial_type or is_device_deleted():
+                self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+        self.entry.async_on_unload(coordinator.async_add_listener(reload_if_needed))
+
+    def can_remove_device(self, device: device_registry.DeviceEntry) -> bool:
+        """
+        Tell whether the user can delete a device: only if Voltalis no longer returns it.
+        It is not deleted automatically, as it can also be missing because its data are invalid: the user would lose
+        its settings.
+        """
+
+        site_id = self.entry.runtime_data.site_id
+        used_identifiers = {f"{site_id}_{device_id}" for device_id in self.device_coordinator.data}
+        used_identifiers.add(f"{site_id}_system")
+        if self.energy_contract_coordinator.data:
+            used_identifiers.add(f"{site_id}_energy_contract")
+        return not any(domain == DOMAIN and value in used_identifiers for domain, value in device.identifiers)
 
     def __get_entry_logger(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> logging.Logger:
         """Return the logger of this entry only, at the level of its log_level option."""
@@ -226,20 +336,26 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         await self.__unload_publishers()
 
-        # Unload platforms FIRST before closing the client session
+        # The running actions first: the next setup reads what they store (away mode, date of the next stop)
+        await self.running_actions.async_close()
+
+        # Unload platforms before closing the client session
         unload_ok = await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)
 
         # Then unload coordinators
         await self.__unload_coordinators()
 
         # Finally, close the client session
-        try:
-            await self._voltalis_client.logout()
-        except RuntimeError:
-            # Session might already be closed, this is acceptable during cleanup
-            pass
+        await self.__async_logout()
 
         return unload_ok
+
+    async def __async_logout(self) -> None:
+        try:
+            await self._voltalis_client.logout()
+        except (RuntimeError, TimeoutError, HttpClientException, VoltalisException) as err:
+            # The session may be closed, or Voltalis unreachable: a failed logout must not prevent the unload
+            self.logger.info("Voltalis logout failed: %s", err)
 
     async def __load_coordinators(self) -> None:
         """Set up all coordinators."""
@@ -252,7 +368,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.programs_coordinator = VoltalisProgramCoordinator(entry=self.entry)
 
         # Do first refresh for regular coordinators
-        arr: list[BaseVoltalisCoordinator] = [
+        self.__coordinators = [
             self.device_coordinator,
             self.device_health_coordinator,
             self.device_energy_daily_coordinator,
@@ -261,18 +377,36 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             self.programs_coordinator,
         ]
 
-        await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in arr))
+        # Wait for all of them, even if one fails: none may still be running when the setup is given up
+        results = await asyncio.gather(
+            *(coordinator.async_config_entry_first_refresh() for coordinator in self.__coordinators),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                # Home Assistant shows its message, and logs it once however many times the setup is retried
+                raise result
+
+        if self.entry.pref_disable_polling:
+            # Like the coordinators with an interval. Home Assistant reloads the entry when this option changes
+            return
 
         # For energy, start time-based scheduling after initial refresh
-        self.device_energy_daily_coordinator.start_time_tracking()
-        self.live_power_coordinator.start_time_tracking()
+        for coordinator in (self.device_energy_daily_coordinator, self.live_power_coordinator):
+            coordinator.start_time_tracking()
+            self.__stop_time_trackings.append(coordinator.stop_time_tracking)
 
     async def __unload_coordinators(self) -> None:
         """Unload all coordinators."""
 
         # Stop time tracking for energy coordinators
-        self.device_energy_daily_coordinator.stop_time_tracking()
-        self.live_power_coordinator.stop_time_tracking()
+        for stop_time_tracking in self.__stop_time_trackings:
+            stop_time_tracking()
+        self.__stop_time_trackings.clear()
+
+        # No refresh may start once the client is logged out
+        for coordinator in self.__coordinators:
+            await coordinator.async_shutdown()
 
     def __load_publishers(self) -> None:
         """Set up all publishers."""

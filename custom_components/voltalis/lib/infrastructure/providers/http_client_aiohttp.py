@@ -110,3 +110,8 @@ class HttpClientAiohttp(HttpClient):
             raise HttpClientException(
                 message=f"Timeout during {method} {full_url}", request={"url": full_url, "method": method}
             ) from e
+        except ValueError as e:
+            # The server answered, but not with the JSON it announced
+            raise HttpClientException(
+                message=f"Unreadable answer to {method} {full_url}", request={"url": full_url, "method": method}
+            ) from e

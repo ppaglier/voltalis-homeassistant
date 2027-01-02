@@ -13,6 +13,7 @@ from custom_components.voltalis.lib.domain.devices_management.climates.manual_se
 from custom_components.voltalis.lib.domain.devices_management.devices.device_builder import DeviceBuilder
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisManualSettingException
 
 
 @pytest.mark.unit
@@ -169,7 +170,7 @@ async def test_set_device_preset_without_manual_setting_raises_exception(
 
     device = DeviceBuilder().with_id(1).build()
 
-    with pytest.raises(ValueError, match="does not support manual settings") as exc_info:
+    with pytest.raises(VoltalisManualSettingException, match="does not support manual settings") as exc_info:
         await fixture.set_device_preset_handler.handle(
             SetDevicePresetCommand(
                 device=DeviceDto.from_device(device, None),

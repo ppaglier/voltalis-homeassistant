@@ -1,8 +1,10 @@
 """E2E tests for the Voltalis button platform."""
 
 import asyncio
+import gc
 from collections.abc import AsyncGenerator
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -16,6 +18,10 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
+    VoltalisProviderVoltalisApi,
+)
 
 BUTTON = "button.voltalis_pause_load_shedding_6_h"
 CAPTURE_BUTTON = "button.voltalis_record_load_shedding_data"
@@ -139,6 +145,89 @@ async def test_button_failure(fixture: HomeAssistantFixture) -> None:
     assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
     await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
     assert _get_stop_count(fixture) == 1
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_reload", [False, True])
+async def test_an_interrupted_press_still_counts(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_reload: bool
+) -> None:
+    """Regression: a restarted automation or a reload forgot the stop already sent, so another one was possible."""
+
+    module = fixture.get_home_assistant_voltalis_module()
+    stop_sent = asyncio.Event()
+    answer = asyncio.Event()
+
+    async def slow_stop_modulation(_: VoltalisProviderVoltalisApi) -> None:
+        stop_sent.set()
+        await answer.wait()
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "stop_modulation", slow_stop_modulation)
+    press = fixture.hass.async_create_task(module.stop_modulation_manager.async_stop_modulation())
+    await stop_sent.wait()
+
+    if is_reload:
+        reload = fixture.hass.async_create_task(
+            fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+        )
+        await asyncio.sleep(0.05)
+        answer.set()
+        await press
+        assert await reload
+    else:
+        press.cancel()
+        answer.set()
+    await fixture.hass.async_block_till_done(True)
+
+    assert _get_remaining_time(fixture) > timedelta(hours=11)
+    assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
+
+
+@pytest.mark.e2e
+async def test_an_interrupted_press_that_fails_is_not_an_unexpected_error(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The error of an action whose caller is gone is not logged with a stack trace."""
+
+    sent, answered = asyncio.Event(), asyncio.Event()
+
+    async def refuse(_: VoltalisProviderVoltalisApi) -> None:
+        sent.set()
+        await answered.wait()
+        raise VoltalisConnectionException("down")
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "stop_modulation", refuse)
+    press = asyncio.create_task(
+        fixture.get_home_assistant_voltalis_module().stop_modulation_manager.async_stop_modulation()
+    )
+    await sent.wait()
+    press.cancel()
+    answered.set()
+    await fixture.hass.async_block_till_done(True)
+    gc.collect()
+
+    assert timedelta(0) < _get_remaining_time(fixture) <= timedelta(minutes=5)
+    assert not [record for record in caplog.records if record.name in ("homeassistant", "asyncio") and record.exc_info]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("has_answer", [True, False])
+async def test_capture_button_tells_when_it_failed(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, has_answer: bool
+) -> None:
+    """Otherwise the user looks for data that are not in the logs."""
+
+    await _async_set_log_level(fixture, "debug")
+    capture = AsyncMock(side_effect=None if has_answer else VoltalisConnectionException("down"))
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "capture_load_shedding", capture)
+
+    if has_answer:
+        await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
+    else:
+        with pytest.raises(HomeAssistantError) as error:
+            await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
+        assert error.value.translation_key == "capture_load_shedding_failed"
+    capture.assert_awaited_once()
 
 
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]

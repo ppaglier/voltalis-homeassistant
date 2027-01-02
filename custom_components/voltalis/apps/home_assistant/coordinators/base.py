@@ -1,8 +1,9 @@
+import logging
 from abc import abstractmethod
 from datetime import timedelta
 from typing import TypeVar
 
-from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -10,18 +11,18 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
     VoltalisConnectionException,
     VoltalisException,
-    VoltalisValidationException,
 )
 
 TData = TypeVar("TData")
 
 
 class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
-    """Base class for Voltalis coordinators with shared error handling & recovery logging."""
+    """Base class for Voltalis coordinators with shared error handling."""
 
     def __init__(
         self,
@@ -29,7 +30,13 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         *,
         entry: VoltalisConfigEntry,
         update_interval: timedelta | None = None,
+        retry_interval: timedelta | None = None,
     ) -> None:
+        """
+        Initialize the coordinator.
+        retry_interval replaces update_interval after a failure, for a long interval.
+        """
+
         voltalis_module = entry.runtime_data.voltalis_home_assistant_module
         super().__init__(
             hass=voltalis_module.hass,
@@ -38,44 +45,56 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             update_interval=update_interval,
         )
         self._voltalis_module = voltalis_module
-        self._was_unavailable = False  # Track previous availability state for one-shot logging
+        self.__retry_interval = retry_interval
+        self.__logged_errors: set[type[Exception]] = set()  # Kinds of errors already logged during this outage
 
-    def _handle_update_error(self, err: Exception) -> Exception:
-        # Already unavailable: the error was logged when the outage started
-        if self._was_unavailable:
-            return UpdateFailed("Voltalis API unavailable")
+    def __can_start_reauth(self) -> bool:
+        """
+        Tell whether the credentials that were refused are still in use.
+        A login can be refused during the unload, or even once the entry is loaded again with new credentials:
+        the reauth flow would then reload the entry for nothing.
+        """
 
-        self._was_unavailable = True
+        return not self._shutdown_requested and self._voltalis_module.entry.state in (
+            ConfigEntryState.SETUP_IN_PROGRESS,
+            ConfigEntryState.LOADED,
+        )
+
+    def _handle_update_error(self, err: Exception) -> UpdateFailed:
+        if isinstance(err, VoltalisAuthenticationException) and self.__can_start_reauth():
+            # Also during an outage that started with another error. Home Assistant keeps a single flow, even if every
+            # coordinator gets the error
+            self._voltalis_module.entry.async_start_reauth(self.hass)
+
+        # Each kind of error is logged once per outage: another one can hide behind the first
+        is_logged = type(err) in self.__logged_errors
+        self.__logged_errors.add(type(err))
 
         if isinstance(err, VoltalisAuthenticationException):
-            self.logger.error("Voltalis authentication failed: %s", err)
-            self.hass.async_create_task(
-                self.hass.config_entries.flow.async_init(
-                    self._voltalis_module.entry.domain,
-                    context={
-                        "source": config_entries.SOURCE_REAUTH,
-                        "entry_id": self._voltalis_module.entry.entry_id,
-                    },
-                    data=self._voltalis_module.entry.data,
-                )
+            error = UpdateFailed(
+                f"Authentication failed: {err}", translation_domain=DOMAIN, translation_key="invalid_credentials"
             )
-            return UpdateFailed("Authentication failed")
+        else:
+            # The Voltalis API cannot be reached: Home Assistant logs it at info level. Only the first time of an
+            # outage: the live power coordinator then tries again sooner, once
+            is_new_outage = isinstance(err, VoltalisConnectionException) and not is_logged
+            error_type = UpdateFailedUnreachable if is_new_outage else UpdateFailed
+            error = error_type(
+                f"Voltalis error: {err}",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            )
 
-        if isinstance(err, VoltalisConnectionException):
-            # The Voltalis API cannot be reached: logged at info level (quality scale rule log-when-unavailable)
-            self.logger.info("Voltalis connection error: %s", err)
-            return UpdateFailedUnreachable("Voltalis connection error")
-
-        if isinstance(err, VoltalisValidationException):
-            self.logger.error("Voltalis data validation error: %s", err)
-            return UpdateFailed("Voltalis data validation error")
-
-        if isinstance(err, VoltalisException):
-            self.logger.error("Voltalis API error: %s", err)
-            return UpdateFailed("Voltalis API error")
-
-        self.logger.exception("Unexpected error while updating Voltalis data")
-        return UpdateFailed(f"Unexpected error: {err}")
+        if is_logged:
+            return error
+        if not isinstance(err, VoltalisException):
+            self.logger.exception("Unexpected error while updating Voltalis data")
+        elif not self.last_update_success:
+            # Home Assistant logs the first error of an outage and its end, but not the other errors
+            level = logging.INFO if isinstance(err, VoltalisConnectionException) else logging.ERROR
+            self.logger.log(level, "Error fetching %s data: %s", self.name, error)
+        return error
 
     @abstractmethod
     async def _get_data(self) -> TData:
@@ -88,10 +107,11 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         try:
             result = await self._get_data()
 
-            if self._was_unavailable:
-                self.logger.info("Voltalis API back online for %s", self.name)
-                self._was_unavailable = False
-
+            self.__logged_errors.clear()
             return result
         except Exception as err:
-            raise self._handle_update_error(err) from err
+            error = self._handle_update_error(err)
+            # Without data, the entry is not set up yet: Home Assistant has its own delays to retry the setup
+            if self.__retry_interval is not None and self.data is not None:
+                error.retry_after = self.__retry_interval.total_seconds()
+            raise error from err

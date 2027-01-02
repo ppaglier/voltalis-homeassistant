@@ -34,6 +34,18 @@
           "username": "L'adresse e-mail associée à votre compte Voltalis.",
           "password": "Le mot de passe de votre compte Voltalis."
         }
+      },
+      "reauth_confirm": {
+        "title": "Se reconnecter à Voltalis",
+        "description": "Voltalis a refusé les identifiants de cette entrée. Saisissez-les à nouveau.",
+        "data": {
+          "username": "Adresse e-mail",
+          "password": "Mot de passe"
+        },
+        "data_description": {
+          "username": "L'adresse e-mail associée à votre compte Voltalis.",
+          "password": "Le mot de passe de votre compte Voltalis."
+        }
       }
     },
     "error": {
@@ -41,13 +53,15 @@
       "cannot_connect": "Impossible de se connecter à Voltalis",
       "unknown": "Une erreur inattendue est survenue",
       "missing_fields": "Tous les champs sont obligatoires",
-      "invalid_input": "Les données saisies sont invalides",
       "no_sites": "Aucun site trouvé pour ce compte Voltalis",
-      "site_not_found": "Le site configuré pour cette entrée n'est plus disponible sur ce compte Voltalis"
+      "site_not_found": "Le site configuré pour cette entrée n'est plus disponible sur ce compte Voltalis",
+      "site_already_configured": "Le site de ce compte est déjà configuré dans une autre entrée"
     },
     "abort": {
       "already_configured": "Tous les sites de ce compte sont déjà configurés",
-      "reconfigure_successful": "La configuration a été mise à jour avec succès"
+      "reconfigure_successful": "La configuration a été mise à jour avec succès",
+      "reauth_successful": "La configuration a été mise à jour avec succès",
+      "entry_removed": "Cette entrée a été supprimée"
     }
   },
   "options": {
@@ -75,6 +89,9 @@
           "default_water_heater_temp": "Température cible par défaut pour le chauffe-eau (Celsius)."
         }
       }
+    },
+    "error": {
+      "invalid_temperature_range": "La température minimale doit être inférieure à la température maximale"
     }
   },
   "entity": {
@@ -119,6 +136,15 @@
       "statistic_energy_off-peak": {
         "name": "Énergie (Heures creuses)"
       },
+      "entity_id_energy_daily": {
+        "name": "Énergie journalière"
+      },
+      "entity_id_energy_daily_peak": {
+        "name": "Énergie journalière (Heures pleines)"
+      },
+      "entity_id_energy_daily_off-peak": {
+        "name": "Énergie journalière (Heures creuses)"
+      },
       "device_energy_daily": {
         "name": "Énergie du jour (1 h de retard)"
       },
@@ -145,7 +171,8 @@
           "away": "Absence/Hors-gel",
           "temperature": "Température",
           "on": "Marche",
-          "none": "Arrêt"
+          "none": "Arrêt",
+          "auto": "Auto"
         }
       },
       "energy_contract_subscribed_power": {
@@ -234,6 +261,48 @@
     },
     "stop_load_shedding_failed": {
       "message": "Voltalis n'a pas suspendu le délestage. Vous pourrez réessayer à partir du {available_at}."
+    },
+    "action_failed": {
+      "message": "Voltalis n'a pas pu appliquer le changement : {error}"
+    },
+    "capture_load_shedding_failed": {
+      "message": "Les données de délestage n'ont pas pu être enregistrées : Voltalis n'en a renvoyé aucune. Réessayez plus tard."
+    },
+    "temperature_out_of_range": {
+      "message": "La température {temperature} °C n'est pas comprise entre {min_temp} °C et {max_temp} °C."
+    },
+    "mode_not_supported": {
+      "message": "Le mode {mode} n'est pas disponible pour cet appareil. Modes disponibles : {modes}."
+    },
+    "quick_boost_not_supported": {
+      "message": "Le chauffage de cet appareil ne peut pas être accéléré : il n'a pas de mode confort, marche ou température."
+    },
+    "integration_stopping": {
+      "message": "L'intégration Voltalis s'arrête ou se recharge : recommencez ensuite."
+    },
+    "program_not_found": {
+      "message": "Le programme {program} n'existe plus."
+    },
+    "invalid_credentials": {
+      "message": "Voltalis a refusé les identifiants."
+    },
+    "cannot_connect": {
+      "message": "Impossible de se connecter à l'API Voltalis."
+    },
+    "invalid_answer": {
+      "message": "Réponse inattendue de l'API Voltalis."
+    },
+    "update_failed": {
+      "message": "Les données Voltalis n'ont pas pu être mises à jour : {error}"
+    },
+    "site_not_found": {
+      "message": "Le site {site_id} n'est plus disponible sur ce compte Voltalis. Supprimez cette entrée, ou reconfigurez-la avec un compte qui gère ce site."
+    },
+    "no_sites": {
+      "message": "Aucun site trouvé pour ce compte Voltalis."
+    },
+    "manual_setting_not_supported": {
+      "message": "Cet appareil ne prend pas en charge les réglages manuels."
     }
   },
   "services": {
@@ -265,13 +334,19 @@
       "fields": {
         "temperature": {
           "name": "Température",
-          "description": "La température cible pour le mode boost. Si non spécifiée, utilise le mode confort."
+          "description": "La température cible pour le mode boost. Si non spécifiée, augmente la température actuelle de l'appareil ou utilise le mode confort."
         },
         "duration_hours": {
           "name": "Durée (heures)",
           "description": "Combien de temps booster le chauffage (en heures, décimales acceptées, par ex. 0.5 pour 30 min). La valeur par défaut est 2 heures."
         }
       }
+    }
+  },
+  "issues": {
+    "site_not_found": {
+      "title": "Le site de {title} est introuvable",
+      "description": "Le compte Voltalis de l'entrée {title} ne gère plus son site : ses appareils sont indisponibles.\n\nSi vous avez changé de compte, reconfigurez l'entrée avec le compte qui gère ce site. Sinon, supprimez l'entrée."
     }
   }
 }

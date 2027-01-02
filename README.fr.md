@@ -12,8 +12,8 @@
 [release-badge]: https://img.shields.io/github/v/release/ppaglier/voltalis-homeassistant?label=release&sort=semver&logo=github
 [release-link]: https://github.com/ppaglier/voltalis-homeassistant/releases/latest
 <!-- Integration quality -->
-[integration-quality-badge]: https://img.shields.io/badge/quality-silver-c0c0c0
-[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-silver
+[integration-quality-badge]: https://img.shields.io/badge/quality-platinum-e5e4e2
+[integration-quality-link]: https://developers.home-assistant.io/docs/core/integration-quality-scale/#-platinum
 <!-- Integration active instalations -->
 [integration-active-instalations-badge]: https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=%24.voltalis.total&color=brightgreen&label=active%20instalations&logo=homeassistant
 [integration-active-instalations-link]: https://analytics.home-assistant.io/custom_integrations.json
@@ -51,7 +51,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 
 ### Contrôle du climat (pour les appareils de chauffage)
 - Contrôle complet du thermostat avec modes HVAC (Arrêt, Chauffage, Automatique)
-- Modes préset (Confort, Économie, Protection antigel, Température)
+- Modes préset (Confort, Éco, Absence/Hors-gel, Aucun)
 - Contrôle de la température cible
 - Modes de programmation automatique et manuel
 - Actions de service avancées pour accélération rapide et mode manuel temporisé
@@ -65,8 +65,18 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 ### Contrôles
 - **Sélecteur de préset d'appareil** : Changez rapidement le mode d'un appareil individuel (Automatique, Confort, Économie, Protection antigel, Température, Activé, Arrêt)
 - **Sélecteur de programme** : Sélectionnez des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost)
-- **Interrupteur d'appareil** : Activez les appareils (en mode Confort) ou désactivez-les
+- **Interrupteur d'appareil** : Activez ou désactivez les appareils
 - **Suspension du délestage** : Arrêtez un délestage Voltalis pour 6 heures, au maximum une fois toutes les 12 heures
+
+### Cas d'usage
+
+- **Réduire la facture** : passer en mode éco pendant les heures pleines, avec le capteur du tarif actuel comme déclencheur
+- **Chauffer au bon moment** : accélérer le chauffage de la salle de bain avant le réveil, ou du salon à votre retour
+- **Partir l'esprit tranquille** : sélectionner le programme « Vacances » quand l'alarme est activée pour les vacances
+- **Suivre la consommation** : comparer vos radiateurs dans le tableau de bord Énergie, heure par heure, et voir ce qu'ils coûtent ensemble
+- **Être averti** : recevoir une notification quand un appareil perd sa connexion à Voltalis
+
+Des exemples se trouvent dans [Utilisation dans les automatisations](#utilisation-dans-les-automatisations).
 
 ## Installation
 
@@ -219,7 +229,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
     - `Off` : Éteindre l'appareil
     - `Heat` : Mode de chauffage manuel
     - `Auto` : Mode de programmation automatique (suit le programme utilisateur ou par défaut)
-  - **Modes préset** : Confort, Économie, Protection antigel, Température (selon les capacités de l'appareil)
+  - **Modes préset** : Confort, Éco, Absence/Hors-gel, Aucun (arrêt, ou température cible), selon les capacités de l'appareil
   - **Contrôle de la température** : Définir la température cible (7-30°C, par pas de 0,5°C)
     - ⚠️ **Important** : Avant d'utiliser le contrôle de la température, assurez-vous que le thermostat physique de votre radiateur est réglé à une température plus élevée que celle que vous souhaitez. Consultez la section [Configuration du contrôle de température](#important--configuration-du-contrôle-de-température) ci-dessus.
   - **Fonctionnalités** :
@@ -241,10 +251,11 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
     - `Off` : Le chauffe-eau est éteint (aucun chauffage autorisé)
     - `On` : Le chauffe-eau est autorisé à fonctionner (pas un mode de chauffage forcé). Si l'appareil est derrière un relais heures creuses/heures pleines (HC/HP), il ne chauffera que lorsque le relais le permet. Ce mode ne contourne pas le relais et ne force pas le chauffage.
     - `Auto` : Voltalis gère l'état marche/arrêt du chauffe-eau selon son propre calendrier. Cependant, si l'appareil est derrière un relais HC/HP, le relais a toujours la priorité : Voltalis ne peut que permettre ou empêcher le chauffage lorsque le relais est fermé (heures creuses). Voltalis ne peut pas forcer le chauffe-eau à chauffer pendant les heures pleines si le relais est ouvert.
-    - `Away` : Le chauffe-eau est en mode absence (chauffage réduit ou arrêté, pour les périodes d'absence).
+    - `Away` : Le chauffe-eau est éteint pendant une absence. Quitter le mode absence rétablit le mode de fonctionnement précédent.
   - **Fonctionnalités** :
     - Activer/désactiver
-    - Changer le mode de fonctionnement (y compris l'absence)
+    - Changer le mode de fonctionnement
+    - Activer ou désactiver le mode absence (`water_heater.set_away_mode`). Il est conservé après un redémarrage de Home Assistant
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
@@ -258,7 +269,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Fréquence de mise à jour** : Chaque 1 heure
 </details>
 
@@ -269,7 +280,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -280,7 +291,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -290,7 +301,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **ID d'entité** : `sensor.<device_name>_etat_de_sante` (ex: `sensor.chambre_etat_de_sante`)
   - **Type** : Capteur Enum de diagnostic
   - **Classe de périphérique** : Enum
-  - **États** : `Connecté`, `Déconnecté`, `Test en cours`
+  - **États** : `Connecté`, `Déconnecté`, `Test en cours`, `Aucune consommation détectée`, `Erreur de communication`
   - **Description** : Indique l'état de santé de l'appareil
   - **Disponibilité** : Créé lorsque les données de santé sont disponibles
   - **Fréquence de mise à jour** : Chaque 1 minute
@@ -317,7 +328,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **États** : `Manuel`, `Par défaut`, `Utilisateur`, `Rapide`
   - **Description** : Indique quel type de programmation est actuellement actif
   - **Icône** : Change dynamiquement en fonction du type de programmation
-  - **Disponibilité** : Créé lorsque le type de programmation de l'appareil est disponible
+  - **Disponibilité** : Créé lorsque le type de programmation de l'appareil est disponible. Désactivé par défaut : activez-le dans les paramètres de l'entité
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
@@ -339,33 +350,33 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 <details>
   <summary>Capteur d'énergie journalière du site</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Toujours fourni
 </details>
 
 <details>
   <summary>Capteur d'énergie journalière du site en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy_peak`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere_heures_pleines`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
 <details>
   <summary>Capteur d'énergie journalière du site en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy_off_peak`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere_heures_creuses`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a environ une heure de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -379,7 +390,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 
 ### Capteurs du contrat énergétique
 
-L'intégration fournit également des capteurs liés à votre contrat d'énergie :
+L'intégration fournit également des capteurs liés à votre contrat d'énergie. `<contract_name>` est le nom du contrat, suivi de sa puissance et de son type :
 
 <details>
   <summary>Capteur de puissance souscrite</summary>
@@ -425,10 +436,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Capteur de prix
   - **Unité** : € (Euro) par kWh
   - **Description** : Affiche le prix actuel par kWh selon le tarif en cours
-  - **Icône** : Change dynamiquement en fonction du mode tarifaire actuel
-    - Base : `mdi:gauge`
-    - Heures pleines : `mdi:gauge-full`
-    - Heures creuses : `mdi:gauge-low`
+  - **Icône** : `mdi:currency-eur`
   - **Fréquence de mise à jour** : Chaque 1 minute
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
@@ -481,8 +489,9 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **ID d'entité** : `select.voltalis_programme` (`select.voltalis_<id du site>_programme` si votre compte gère plusieurs sites)
   - **Type** : Sélection
   - **Description** : Permet de sélectionner des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis)
-  - **Icône** : `mdi:playlist-edit`
+  - **Icône** : `mdi:calendar-clock`
   - **Fréquence de mise à jour** : Se met à jour lors des changements de programme
+  - **Noms identiques** : si plusieurs programmes ont le même nom, les derniers créés sont suivis de leur numéro, par exemple `Nuit (#42)`
   - **Remarque** : Un seul programme global peut être actif à la fois. La sélection d'un programme peut remplacer les paramètres individuels des appareils.
 </details>
 
@@ -495,9 +504,8 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Interrupteur
   - **Description** : Contrôle simple marche/arrêt pour l'appareil
   - **Fonctionnalités** :
-    - **Activer** : Active l'appareil en mode manuel avec le mode Confort pour un chauffage immédiat
+    - **Activer** : Active l'appareil en mode manuel avec le mode Marche si l'appareil le propose, sinon avec le mode Confort
     - **Désactiver** : Désactive l'appareil en mode manuel tout en conservant les paramètres de mode actuels
-    - Fournit un contrôle rapide du chauffage - l'activation utilise toujours le mode Confort pour un chauffage maximal
   - **Cas d'utilisation** :
     - Contrôle rapide marche/arrêt dans les automatisations
     - Gestion simple de l'alimentation des appareils
@@ -528,13 +536,29 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Disponibilité** : n'existe que si l'option [**Niveau de log**](#paramètres-avancés) de l'entrée est `debug`
 </details>
 
+## Mise à jour des données
+
+L'intégration demande les données aux serveurs de Voltalis à intervalles réguliers : ils n'envoient rien d'eux-mêmes.
+
+| Données | Mise à jour |
+|---|---|
+| Appareils, programmes | Chaque minute, et juste après une action sur eux |
+| État de connexion | Chaque minute |
+| Puissance actuelle | Toutes les 10 minutes |
+| Énergie | Chaque heure, à la cinquième minute |
+| Contrat d'énergie | Chaque jour |
+
+- Un changement d'appareil ou de programme fait dans l'application Voltalis apparaît donc en moins d'une minute.
+- Un appareil ajouté à votre compte Voltalis apparaît tout seul en moins d'une minute. Son état de connexion est ajouté dès que Voltalis le fournit, et son énergie à l'heure suivante.
+- Si vous désactivez **Activer l'interrogation périodique des changements** dans les options système de l'entrée, utilisez l'action `homeassistant.update_entity` pour mettre à jour les données. Ne le faites pas plus souvent que dans le tableau ci-dessus : Voltalis pourrait limiter votre compte.
+
 ## Tableau de bord Énergie
 
 L'intégration publie des **statistiques** horaires pour le tableau de bord Énergie de Home Assistant, avec jusqu'à un an d'historique. Ce sont des statistiques, pas des entités : cherchez-les par leur nom dans les paramètres du tableau de bord.
 
 | Statistique | Contenu |
 |---|---|
-| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de toute la maison, par heure (Wh) |
+| `Voltalis énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de tous vos appareils Voltalis, par heure (Wh) |
 | `Voltalis coût de l'énergie` (et `(heures pleines)` / `(heures creuses)`) | Coût de cette énergie, par heure (€), aux prix actuels de votre contrat |
 | `<appareil> énergie` (et `(heures pleines)` / `(heures creuses)`) | Énergie de chaque appareil, par heure (Wh) |
 
@@ -544,7 +568,7 @@ Pour la configurer, allez dans **Paramètres** → **Tableaux de bord** → **É
 2. Pour le coût de chaque source, choisissez l'option qui utilise une entité suivant les coûts totaux, et sélectionnez la statistique `Voltalis coût de l'énergie` correspondante.
 3. Dans **Appareils individuels**, ajoutez les statistiques `<appareil> énergie`.
 
-Voltalis publie chaque heure une fois qu'elle est terminée : la dernière heure affichée est donc toujours la précédente. Les heures manquées pendant un arrêt de Home Assistant sont ajoutées à la mise à jour suivante. Les capteurs « Énergie du jour (1 h de retard) » montrent les mêmes données pour la journée en cours, avec le même retard.
+Voltalis publie chaque heure une fois qu'elle est terminée : l'intégration la lit à la cinquième minute de l'heure suivante. La dernière heure affichée s'est donc terminée il y a 1 h 05 à 2 h 05. Les heures manquées pendant un arrêt de Home Assistant sont ajoutées à la mise à jour suivante. Les capteurs « Énergie du jour (1 h de retard) » montrent les mêmes données pour la journée en cours, avec le même retard.
 
 ## Dépannage
 
@@ -553,7 +577,7 @@ Voltalis publie chaque heure une fois qu'elle est terminée : la dernière heure
 Si vous rencontrez des erreurs d'authentification :
 
 1. Vérifiez que vos identifiants sont corrects en vous connectant au [site web Voltalis](https://www.voltalis.com)
-2. Essayez de reconfigurer l'intégration avec des identifiants à jour
+2. Home Assistant vous demande de vous reconnecter quand Voltalis refuse vos identifiants. Vous pouvez aussi [reconfigurer](#reconfiguration) l'intégration à tout moment
 3. Si le problème persiste, supprimez l'intégration et ajoutez-la à nouveau
 
 ### Les appareils n'apparaissent pas
@@ -562,8 +586,16 @@ Si vos appareils n'apparaissent pas :
 
 1. Assurez-vous que vos appareils sont correctement configurés dans l'application mobile Voltalis
 2. Vérifiez que vos appareils sont en ligne et connectés dans l'application Voltalis
-3. Essayez de redémarrer Home Assistant
-4. Si les problèmes persistent, consultez les journaux de Home Assistant pour les messages d'erreur
+3. Attendez une minute : les nouveaux appareils sont ajoutés automatiquement
+4. Si les problèmes persistent, consultez les journaux de Home Assistant pour les messages d'erreur : un appareil dont les données sont invalides est ignoré, avec un avertissement
+
+### Supprimer un ancien appareil
+
+Un appareil retiré de votre compte Voltalis reste dans Home Assistant, indisponible : Voltalis peut aussi l'omettre pendant un moment, et le supprimer ferait perdre ses réglages. Pour le supprimer, ouvrez sa page dans **Paramètres** > **Appareils et services**, puis choisissez **⋮** > **Supprimer**. Home Assistant refuse de supprimer un appareil encore utilisé.
+
+### Le site est introuvable
+
+À son démarrage, l'intégration crée une réparation dans **Paramètres** si votre compte Voltalis ne gère plus le site d'une entrée, par exemple après un déménagement. [Reconfigurez](#reconfiguration) l'entrée avec le compte qui gère ce site, ou supprimez-la.
 
 ### Problèmes de connexion
 
@@ -588,6 +620,15 @@ logger:
     custom_components.voltalis: debug
 ```
 
+### Télécharger les diagnostics
+
+Pour [signaler un problème](https://github.com/ppaglier/voltalis-homeassistant/issues), joignez les diagnostics de l'intégration :
+
+1. Allez à **Paramètres** > **Appareils et services** > **Voltalis**
+2. À côté de votre entrée, choisissez **⋮** > **Télécharger les diagnostics**
+
+Le fichier contient les options, les dernières données reçues de Voltalis et les dernières erreurs. Vos identifiants, le numéro de votre site, votre fournisseur d'énergie et les noms de vos appareils, programmes et contrat sont masqués. Il contient encore votre consommation, la puissance, les prix et les horaires de votre contrat, et les numéros internes de vos appareils, programmes et contrat : relisez-le avant de le partager.
+
 ### Nous aider à détecter le délestage
 
 L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous en remarquez un, vous pouvez nous aider :
@@ -597,6 +638,17 @@ L'intégration ne sait pas encore reconnaître un délestage en cours. Si vous e
 3. Téléchargez les journaux complets et copiez les lignes qui contiennent `Load shedding capture`
 4. Relisez-les avant de les partager : elles contiennent les noms de vos appareils et des identifiants internes de Voltalis, mais ni votre mot de passe ni votre jeton d'accès
 5. Publiez-les dans l'[issue 97](https://github.com/ppaglier/voltalis-homeassistant/issues/97)
+
+## Limites connues
+
+- **L'énergie n'est pas en temps réel** : Voltalis publie chaque heure une fois qu'elle est terminée. Seule la puissance actuelle est proche du temps réel, pour tout le site.
+- **Seuls les appareils gérés par Voltalis sont mesurés** : l'intégration ne montre pas la consommation du reste du logement.
+- **Une température cible ne peut pas dépasser le thermostat physique** du radiateur. Voir [Configuration du contrôle de température](#important--configuration-du-contrôle-de-température).
+- **Le chauffe-eau ne peut pas être forcé à chauffer** : un relais heures pleines/heures creuses a toujours la priorité.
+- **Un délestage en cours n'est pas détecté** : Voltalis ne l'indique pas.
+- **Une connexion Internet est nécessaire** : les appareils ne peuvent pas être contrôlés en local.
+- **Les coûts utilisent les prix actuels de votre contrat**, y compris pour l'historique importé.
+- **Pendant un réglage temporaire, l'accélération rapide est limitée** à 2°C au-dessus de la température de confort par défaut : Voltalis ne distingue pas une accélération d'un autre réglage temporaire.
 
 ## Suppression
 
@@ -616,20 +668,20 @@ Si vous souhaitez également supprimer les fichiers d'intégration :
 
 ## Confidentialité des données
 
-Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Vos identifiants sont stockés de manière sécurisée dans le stockage chiffré de Home Assistant. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
+Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Vos identifiants sont stockés en clair dans le dossier `.storage` de Home Assistant. C'est une limitation de Home Assistant, qui ne propose pas de stockage chiffré aux intégrations : protégez l'accès à ce dossier et à vos sauvegardes. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
 
 ## Appareils pris en charge
 
-Cette intégration prend en charge tous les appareils compatibles avec l'écosystème Voltalis, y compris :
+Cette intégration prend en charge les radiateurs et les chauffe-eaux gérés par Voltalis. Les autres types d'appareils sont ignorés :
 
 - **Modulateur Voltalis (Fil)** : Modulateurs de chauffage connectés pour radiateurs contrôlés par fil
-  - Fournit : Entité climatique, tous les capteurs, sélecteur de préset d'appareil
+  - Fournit : Entité climatique, tous les capteurs d'appareil, sélecteur de préset d'appareil, interrupteur d'appareil
 - **Modulateur Voltalis (Relais)** : Modulateurs de chauffage connectés pour radiateurs contrôlés par relais
-  - Fournit : Entité climatique, tous les capteurs, sélecteur de préset d'appareil
+  - Fournit : Entité climatique, tous les capteurs d'appareil, sélecteur de préset d'appareil, interrupteur d'appareil
 - **Chauffe-eaux** : Appareils de chauffage d'eau avec modulateurs Voltalis
-  - Fournit : Entité chauffe-eau, capteur de consommation, capteur d'état de connexion, sélecteur de préset d'appareil
+  - Fournit : Entité chauffe-eau, tous les capteurs d'appareil, sélecteur de préset d'appareil, interrupteur d'appareil
 
-Tous les appareils fournissent une surveillance de la consommation énergétique et de l'état de connexion. Les appareils de chauffage fournissent en plus un contrôle climatique complet avec fonctionnalité de thermostat. Un sélecteur de programme global est également disponible pour contrôler tous les appareils simultanément avec des programmes prédéfinis (Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis).
+Tous les appareils fournissent une surveillance de la consommation énergétique et de l'état de connexion. Les appareils de chauffage fournissent en plus un contrôle climatique complet avec fonctionnalité de thermostat. Un sélecteur de programme global est également disponible pour contrôler tous les appareils simultanément avec des programmes prédéfinis (Aucun programme, Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis).
 
 ## Actions de service
 
@@ -642,8 +694,8 @@ Service : `voltalis.set_manual_mode`
 Définissez l'appareil en mode manuel avec un préset spécifique ou une température pour une durée définie ou indéfiniment.
 
 **Paramètres :**
-- `preset_mode` (optionnel) : Le mode préset à appliquer (confort, économie, protection_antigel, aucun)
-- `temperature` (optionnel) : Température cible en Celsius. Si défini, l'appareil utilisera le mode température
+- `preset_mode` (optionnel) : Le mode préset à appliquer (`comfort`, `eco`, `away` pour le hors-gel, ou `none` pour éteindre l'appareil), selon les capacités de l'appareil
+- `temperature` (optionnel) : Température cible en Celsius, dans les limites des [options](#paramètres-de-température). Si définie, l'appareil utilisera le mode température
 - `duration_hours` (optionnel) : Combien de temps rester en mode manuel (en heures, décimales acceptées, par ex. `1.5` pour 1 h 30). Si non spécifié, reste en mode manuel jusqu'à nouvel ordre
 
 **Exemples :**
@@ -695,13 +747,13 @@ Service : `voltalis.set_quick_boost`
 Accélérez rapidement le chauffage pour une courte période. Utile pour un chauffage rapide avant votre arrivée à la maison.
 
 **Paramètres :**
-- `temperature` (optionnel) : Température cible pour le mode accélération. Si non spécifié, utilise le mode confort avec une température augmentée
+- `temperature` (optionnel) : Température cible pour le mode accélération. Dans les limites des [options](#paramètres-de-température). Si non spécifiée, utilise le mode confort (ou le mode marche), ou augmente la cible de 2°C (jusqu'à 2°C au-dessus de la température confort par défaut au minimum) si l'appareil est en mode température ou n'a aucun de ces deux modes. Pendant un réglage temporaire, par exemple une autre accélération, les augmentations ne se cumulent pas : la cible monte au plus à 2°C au-dessus de la température confort par défaut
 - `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures, décimales acceptées, par ex. `0.5` pour 30 min). Par défaut, 2 heures
 
 **Exemples :**
 
 ```yaml
-# Accélération rapide de 2 heures à température confort
+# Accélération rapide de 2 heures
 service: voltalis.set_quick_boost
 target:
   entity_id: climate.chambre
@@ -720,8 +772,8 @@ data:
 Ces actions de service sont particulièrement utiles pour créer des automatisations :
 
 ```yaml
-# Accélérer le chauffage à l'arrivée
 automation:
+  # Accélérer le chauffage à l'arrivée
   - alias: "Accélérer le chauffage à l'arrivée"
     trigger:
       - platform: zone
@@ -735,8 +787,7 @@ automation:
         data:
           duration_hours: 2
 
-# Définir le mode économie la nuit
-automation:
+  # Définir le mode économie la nuit
   - alias: "Mode économie la nuit"
     trigger:
       - platform: time
@@ -749,8 +800,7 @@ automation:
           preset_mode: eco
           duration_hours: 8
 
-# Retour au mode automatique le matin
-automation:
+  # Retour au mode automatique le matin
   - alias: "Mode automatique le matin"
     trigger:
       - platform: time
@@ -759,6 +809,54 @@ automation:
       - service: voltalis.disable_manual_mode
         target:
           entity_id: climate.chambre
+
+  # Économiser pendant les heures pleines
+  - alias: "Éco pendant les heures pleines"
+    trigger:
+      - platform: state
+        entity_id: sensor.mon_contrat_6_kva_peak_off_peak_tarif_actuel
+        to: "peak"
+    action:
+      - service: voltalis.set_manual_mode
+        target:
+          entity_id: climate.chambre
+        data:
+          preset_mode: eco
+
+  - alias: "Retour au planning pendant les heures creuses"
+    trigger:
+      - platform: state
+        entity_id: sensor.mon_contrat_6_kva_peak_off_peak_tarif_actuel
+        to: "off-peak"
+    action:
+      - service: voltalis.disable_manual_mode
+        target:
+          entity_id: climate.chambre
+
+  # Sélectionner le programme « Vacances » quand l'alarme est activée pour les vacances
+  - alias: "Voltalis en vacances"
+    trigger:
+      - platform: state
+        entity_id: alarm_control_panel.maison
+        to: "armed_vacation"
+    action:
+      - service: select.select_option
+        target:
+          entity_id: select.voltalis_programme
+        data:
+          option: "quicksettings-longleave"
+
+  # Être averti quand un appareil est déconnecté
+  - alias: "Appareil Voltalis déconnecté"
+    trigger:
+      - platform: state
+        entity_id: sensor.chambre_etat_de_sante
+        to: "nok"
+        for: "00:15:00"
+    action:
+      - service: notify.notify
+        data:
+          message: "Le radiateur de la chambre n'est plus connecté à Voltalis"
 ```
 
 ## Options de configuration

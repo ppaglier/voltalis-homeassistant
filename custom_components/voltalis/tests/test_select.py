@@ -1,29 +1,24 @@
 """E2E tests for the Voltalis select platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 import pytest
 from homeassistant.components.select import SERVICE_SELECT_OPTION
 from homeassistant.components.select.const import DOMAIN as SELECT_DOMAIN
-from homeassistant.const import ATTR_OPTION
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_OPTION
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
+from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
-
-PRESET_ICONS = {
-    "comfort": "mdi:home-thermometer",
-    "eco": "mdi:leaf",
-    "away": "mdi:snowflake-alert",
-    "temperature": "mdi:thermometer",
-    "on": "mdi:flash-outline",
-    "none": "mdi:power",
-    "auto": "mdi:autorenew",
-}
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
+    VoltalisProviderVoltalisApi,
+)
 
 
 @pytest.mark.e2e
@@ -77,9 +72,6 @@ async def test_select_device_preset_change_option(
     # Verify the option is still valid
     state = fixture.get_entity_state(entity_id)
     fixture.compare_data(state.state, option_to_select)
-    # The icon follows the new option (it is a cached property)
-    if entity_id.endswith("_preset"):
-        assert state.attributes["icon"] == PRESET_ICONS[option_to_select]
 
 
 @pytest.mark.e2e
@@ -298,7 +290,7 @@ async def test_select_program_shows_the_real_state_after_a_failure(
     await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
 
     fixture.voltalis_server.given_unreachable_programs({unreachable_program_id})
-    with pytest.raises(VoltalisConnectionException):
+    with pytest.raises(HomeAssistantError, match="Voltalis could not apply the change"):
         await fixture.async_call_service(
             SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"}
         )
@@ -311,6 +303,153 @@ async def test_select_program_shows_the_real_state_after_a_failure(
     await fixture.async_refresh_coordinator(coordinator)
     assert fixture.get_entity_state(entity_id).state == "Evening Program"
     assert [program.id for program in coordinator.data.values() if program.enabled] == [2]
+
+
+@pytest.mark.e2e
+async def test_select_program_offers_every_program_with_the_same_name(fixture: HomeAssistantFixture) -> None:
+    """Regression: only the first one could be selected, and the second one was shown as the first one."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(7).with_name("Night").with_enabled(False).build(),
+            ProgramBuilder().with_id(3).with_name("Night").with_enabled(False).build(),
+        ]
+    )
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+    options = fixture.get_entity_state(entity_id).attributes["options"]
+    assert set(options) == {"internal_program-none", "Night", "Night (#7)"}
+
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Night (#7)"})
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).state == "Night (#7)"
+    assert [program.id for program in coordinator.data.values() if program.enabled] == [7]
+
+
+@pytest.mark.e2e
+async def test_select_program_shows_each_choice_at_once(fixture: HomeAssistantFixture) -> None:
+    """Regression: a second choice only appeared after the delay between two refreshes."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("A").with_enabled(False).build(),
+            ProgramBuilder().with_id(2).with_name("B").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    for option in ("A", "B"):
+        await fixture.hass.services.async_call(
+            SELECT_DOMAIN, SERVICE_SELECT_OPTION, {ATTR_ENTITY_ID: entity_id, ATTR_OPTION: option}, blocking=True
+        )
+        assert fixture.get_entity_state(entity_id).state == option
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_reload", [False, True])
+async def test_select_program_finishes_an_interrupted_change(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_reload: bool
+) -> None:
+    """Regression: interrupted between its two requests, the change left the site without any program."""
+
+    builder = ProgramBuilder().with_type(ProgramTypeEnum.USER)
+    fixture.voltalis_server.given_programs(
+        [
+            builder.with_id(1).with_name("Morning").with_enabled(True).build(),
+            builder.with_id(2).with_name("Night").with_enabled(False).build(),
+        ]
+    )
+    module = fixture.get_home_assistant_voltalis_module()
+    await module.programs_coordinator.async_refresh()
+    toggle_program = VoltalisProviderVoltalisApi.toggle_program
+    disabled, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_toggle_program(provider: VoltalisProviderVoltalisApi, program: Program) -> None:
+        await toggle_program(provider, program)
+        disabled.set()
+        await answered.wait()
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "toggle_program", slow_toggle_program)
+    change = asyncio.create_task(
+        fixture.hass.services.async_call(
+            SELECT_DOMAIN,
+            SERVICE_SELECT_OPTION,
+            {ATTR_ENTITY_ID: "select.voltalis_program", ATTR_OPTION: "Night"},
+            blocking=True,
+        )
+    )
+    await disabled.wait()
+    reload: asyncio.Task[bool] | None = None
+    if is_reload:
+        reload = asyncio.create_task(fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id))
+        await asyncio.sleep(0.05)
+    else:
+        change.cancel()
+    answered.set()
+    await asyncio.gather(change, return_exceptions=True)
+    if reload is not None:
+        assert await reload
+    await fixture.hass.async_block_till_done(True)
+    assert fixture.get_entity_state("select.voltalis_program").state == "Night"
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_renamed", [False, True])
+async def test_select_program_after_an_interrupted_change(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_renamed: bool
+) -> None:
+    """Regression: the second change did not disable the program of the interrupted one, or disabled all of them."""
+
+    builder = ProgramBuilder().with_type(ProgramTypeEnum.USER)
+    fixture.voltalis_server.given_programs(
+        [
+            builder.with_id(1).with_name("A").with_enabled(True).build(),
+            builder.with_id(2).with_name("B").with_enabled(False).build(),
+            builder.with_id(3).with_name("C").with_enabled(False).build(),
+        ]
+    )
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await coordinator.async_refresh()
+    toggle_program = VoltalisProviderVoltalisApi.toggle_program
+    started, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_toggle_program(provider: VoltalisProviderVoltalisApi, program: Program) -> None:
+        started.set()
+        await answered.wait()
+        await toggle_program(provider, program)
+
+    async def select(option: str) -> None:
+        await fixture.hass.services.async_call(
+            SELECT_DOMAIN,
+            SERVICE_SELECT_OPTION,
+            {ATTR_ENTITY_ID: "select.voltalis_program", ATTR_OPTION: option},
+            blocking=True,
+        )
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "toggle_program", slow_toggle_program)
+    first = asyncio.create_task(select("B"))
+    await started.wait()
+    first.cancel()
+    second = asyncio.create_task(select("C"))
+    await asyncio.sleep(0.05)
+    if is_renamed:
+        programs = fixture.voltalis_server.get_storage()["programs"]
+        fixture.voltalis_server.given_programs(
+            [
+                program.model_copy(update={"name": "D"}) if program.name == "C" else program
+                for program in programs.values()
+            ]
+        )
+    answered.set()
+    if is_renamed:
+        with pytest.raises(ServiceValidationError, match="no longer exists"):
+            await second
+    else:
+        await second
+    enabled_names = [program.name for program in coordinator.data.values() if program.enabled]
+    assert enabled_names == (["B"] if is_renamed else ["C"])
 
 
 # We can't use the module-level because of the hass fixture scope

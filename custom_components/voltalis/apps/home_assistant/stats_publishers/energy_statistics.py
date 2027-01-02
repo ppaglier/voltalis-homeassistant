@@ -26,6 +26,7 @@ from custom_components.voltalis.lib.application.devices_management.handlers.devi
 from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import DeviceEnergy, EnergyRecord
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException, VoltalisException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 
 PEAK = "peak"
@@ -75,6 +76,8 @@ class VoltalisEnergyStatisticsPublisher:
         self.__hass = hass
         self.__entry_id = entry_id
         self.__site_id = site_id
+        # One per site: the first import to end must not remove the notification of another one
+        self.__notification_id = f"{self.NOTIFICATION_ID}_{site_id}"
         self.__logger = logger
         self.__date_provider = date_provider
         self.__energy_coordinator = energy_coordinator
@@ -82,7 +85,7 @@ class VoltalisEnergyStatisticsPublisher:
         self.__daily_energy_handler = daily_energy_handler
         self.__device_registry = device_registry.async_get(hass)
         self.__lock = asyncio.Lock()
-        self.__remove_listener: Callable[[], None] | None = None
+        self.__remove_listeners: list[Callable[[], None]] = []
         self.__update_task: asyncio.Task[None] | None = None
         self.__imported_statistic_ids: set[str] = set()
 
@@ -91,16 +94,21 @@ class VoltalisEnergyStatisticsPublisher:
     # ------------------------------------------------------------------
 
     def start(self) -> None:
-        """Catch up in the background now, then update after each refresh of the energy coordinator."""
-        if self.__remove_listener is None:
-            self.__remove_listener = self.__energy_coordinator.async_add_listener(self.__schedule_update)
+        """Catch up in the background now, then update after each refresh of the energy or of the contract."""
+        if not self.__remove_listeners:
+            # The contract too: Home Assistant only refreshes a coordinator that has a listener, and every contract
+            # sensor can be disabled
+            self.__remove_listeners = [
+                self.__energy_coordinator.async_add_listener(self.__schedule_update),
+                self.__energy_contract_coordinator.async_add_listener(self.__schedule_update),
+            ]
         self.__schedule_update()
 
     async def async_stop(self) -> None:
         """Stop updating and cancel a running update."""
-        if self.__remove_listener is not None:
-            self.__remove_listener()
-            self.__remove_listener = None
+        for remove_listener in self.__remove_listeners:
+            remove_listener()
+        self.__remove_listeners = []
 
         task, self.__update_task = self.__update_task, None
         if task is None or task.done():
@@ -125,6 +133,11 @@ class VoltalisEnergyStatisticsPublisher:
             await self.async_update()
         except asyncio.CancelledError:
             raise
+        except VoltalisConnectionException as err:
+            # Like the coordinators: the next update catches up
+            self.__logger.info("Voltalis energy statistics update failed: %s", err)
+        except VoltalisException as err:
+            self.__logger.error("Voltalis energy statistics update failed: %s", err)
         except Exception:
             self.__logger.exception("Voltalis energy statistics update failed")
 
@@ -153,8 +166,12 @@ class VoltalisEnergyStatisticsPublisher:
             }
             known_days = [self.__day_of(last_statistic) for last_statistic in last_statistics if last_statistic]
 
-            is_history_import = bool(missing_ids) or not known_days
-            first_day = today - timedelta(days=self.HISTORY_DAYS) if is_history_import else min(known_days)
+            is_history_import = bool(missing_ids)
+            if is_history_import:
+                first_day = today - timedelta(days=self.HISTORY_DAYS)
+            else:
+                # No day is known when the import found nothing: Voltalis had no data at all
+                first_day = min(known_days, default=today - timedelta(days=1))
             self.__logger.debug("Updating Voltalis energy statistics since %s", first_day)
 
             if is_history_import:
@@ -166,7 +183,7 @@ class VoltalisEnergyStatisticsPublisher:
                 await self.__async_publish(today_data)
             finally:
                 if is_history_import:
-                    persistent_notification.async_dismiss(self.__hass, self.NOTIFICATION_ID)
+                    persistent_notification.async_dismiss(self.__hass, self.__notification_id)
 
             # Only after a successful import: a failed one must run again at the next update.
             # A series Voltalis has no data for must not start a new import at every update.
@@ -404,5 +421,5 @@ class VoltalisEnergyStatisticsPublisher:
                 f"component.{DOMAIN}.exceptions.statistics_backfill_title.message",
                 "Voltalis statistics synchronization",
             ),
-            notification_id=self.NOTIFICATION_ID,
+            notification_id=self.__notification_id,
         )

@@ -2,8 +2,8 @@ from datetime import datetime
 from typing import Callable
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
     VoltalisEnergyContractEntity,
@@ -37,24 +37,18 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         self.__date_provider = self._voltalis_module.date_provider
         self.__unsub: Callable | None = None
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.native_value
-        if current is not None:
-            if current == EnergyContractCurrentTariffEnum.BASE:
-                return "mdi:sort-calendar-today"
-            if current == EnergyContractCurrentTariffEnum.PEAK:
-                return "mdi:sort-calendar-descending"
-            if current == EnergyContractCurrentTariffEnum.OFF_PEAK:
-                return "mdi:sort-calendar-ascending"
-            return "mdi:calendar-blank-outline"
-        return "mdi:calendar-minus"
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator, without waiting for the next minute."""
+
+        self.hass.async_create_task(self.__update(self.__date_provider.get_now()))
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
 
     async def __update(self, _: datetime) -> None:
-        energy_contract = self._voltalis_module.energy_contract_coordinator.data.get(self._energy_contract.id)
+        energy_contract = self._current_energy_contract
         if energy_contract is None:
-            self._voltalis_module.logger.warning("Energy contract with id %s is None", self._energy_contract.id)
+            self._voltalis_module.logger.debug("Energy contract with id %s is None", self._energy_contract.id)
             return
 
         new_value = await self._voltalis_module.get_energy_contract_current_tariff_handler.handle(
@@ -63,7 +57,7 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
             )
         )
 
-        if new_value is None or self._attr_native_value == new_value:
+        if self._attr_native_value == new_value:
             return
 
         self._attr_native_value = new_value
@@ -78,11 +72,14 @@ class VoltalisEnergyContractCurrentTariffSensor(VoltalisEnergyContractEntity, Se
         )
 
         await self.__update(self.__date_provider.get_now())
+        # Last, because it writes the state
+        await super().async_added_to_hass()
 
     async def async_will_remove_from_hass(self) -> None:
         if self.__unsub:
             self.__unsub()
             self.__unsub = None
+        await super().async_will_remove_from_hass()
 
     # ------------------------------------------------------------------
     # Availability handling override

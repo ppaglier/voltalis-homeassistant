@@ -12,6 +12,7 @@ from custom_components.voltalis.lib.domain.devices_management.climates.climate_m
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 from custom_components.voltalis.lib.domain.devices_management.presets.presets_mappings import PRESET_MODE_MAPPING
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisManualSettingException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 from custom_components.voltalis.lib.domain.shared.providers.voltalis_provider import VoltalisProvider
 
@@ -44,7 +45,7 @@ class SetDevicePresetHandler:
         """Handle the request to set a preset for a device."""
 
         if command.device.manual_setting is None:
-            raise ValueError(f"Device {command.device.id} does not support manual settings")
+            raise VoltalisManualSettingException(f"Device {command.device.id} does not support manual settings")
 
         command_preset = command.preset
         # Prevent setting OFF preset if device is not a climate (because climate presets aren't using the real presets)

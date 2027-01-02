@@ -34,3 +34,8 @@ class Device(CustomModel):
     has_ecov: bool
 
     programming: DeviceProgramming
+
+    def get_first_available_mode(self, *modes: DeviceModeEnum) -> DeviceModeEnum | None:
+        """Get the first of these modes, by order of preference, that the device has."""
+
+        return next((mode for mode in modes if mode in self.available_modes), None)

@@ -221,7 +221,7 @@ class MockHttpServer:
                 url = urlparse(self.path)
                 path = url.path
                 method = self.command
-                config: dict = {}
+                config: dict = {"headers": dict(self.headers)}
                 requested_paths.append(path)
 
                 # Find the handler for the requested path and method

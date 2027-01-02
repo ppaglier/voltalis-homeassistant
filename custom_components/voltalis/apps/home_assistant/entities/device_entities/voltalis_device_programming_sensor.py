@@ -1,7 +1,6 @@
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import callback
-from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
@@ -27,35 +26,18 @@ class VoltalisDeviceProgrammingSensor(VoltalisDeviceEntity, SensorEntity):  # py
         """Initialize the sensor entity."""
         super().__init__(entry, device, entry.runtime_data.voltalis_home_assistant_module.device_coordinator)
 
-    @cached_property
-    def icon(self) -> str:
-        """Return the icon to use for this entity."""
-        current = self.native_value
-        if current is not None:
-            if current == ProgramTypeEnum.USER:
-                return "mdi:calendar-account-outline"
-            if current == ProgramTypeEnum.MANUAL:
-                return "mdi:calendar-edit-outline"
-            if current == ProgramTypeEnum.QUICK:
-                return "mdi:calendar-clock-outline"
-            return "mdi:calendar-blank-outline"
-        return "mdi:calendar-minus"
-
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
 
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         if device is None:
-            self._voltalis_module.logger.warning("Device %s not found in coordinator data", self._device.id)
+            self._voltalis_module.logger.debug("Device %s not found in coordinator data", self._device.id)
+            super()._handle_coordinator_update()
             return
 
-        new_value = str(device.programming.prog_type)
-        if new_value is None or self.native_value == new_value:
-            return
-
-        self._attr_native_value = new_value
-        # The base class invalidates cached properties (such as the icon), then writes the state
+        self._attr_native_value = str(device.programming.prog_type)
+        # The base class invalidates cached properties, then writes the state
         super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------

@@ -3,7 +3,6 @@ from typing import Literal
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import callback
-from homeassistant.util import slugify
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_device_entity import (
     VoltalisDeviceEntity,
@@ -30,8 +29,8 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
         suffix = f"_{sensor_type}" if sensor_type else ""
         self.__sensor_type = sensor_type
         self._attr_translation_key = f"device_energy_daily{suffix}"
-        # Keep the entity ID the sensor had before its name mentioned the one-hour delay
-        self.entity_id = f"sensor.{slugify(device.name)}_daily_energy{suffix.replace('-', '_')}"
+        # The entity ID does not mention the one-hour delay, unlike the name
+        self._object_id_translation_key = f"entity_id_energy_daily{suffix}"
 
         super().__init__(
             entry, device, entry.runtime_data.voltalis_home_assistant_module.device_energy_daily_coordinator
@@ -43,9 +42,10 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
 
         data = self._voltalis_module.device_energy_daily_coordinator.data.get(self._device.id)
         if data is None:
-            self._voltalis_module.logger.warning(
+            self._voltalis_module.logger.debug(
                 "Daily energy %s data for device %s is None", self.__sensor_type, self._device.id
             )
+            super()._handle_coordinator_update()
             return
 
         new_value = sum(
@@ -61,11 +61,9 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
             ],
             0.0,
         )
-        if self.native_value == new_value:
-            return
-
         self._attr_native_value = new_value
-        self.async_write_ha_state()
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
 
     # ------------------------------------------------------------------
     # Availability handling override
