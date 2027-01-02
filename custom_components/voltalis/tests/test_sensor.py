@@ -642,6 +642,46 @@ async def test_system_sensor_becomes_unavailable_when_the_api_fails(
     assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
 
 
+@pytest.mark.e2e
+async def test_live_power_is_retried_when_its_setup_refresh_fails(
+    fixture: HomeAssistantFixture,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: only the failures of the scheduled slots were retried, not those of the requests of the entities."""
+
+    entity_id = "sensor.voltalis_live_power"
+    # Far from the next slot
+    freezer.move_to((dt_util.utcnow() + timedelta(hours=1)).replace(minute=11, second=0, microsecond=0))
+    get_data = VoltalisLivePowerCoordinator._get_data
+    request_count = 0
+    is_down = True
+
+    async def fail_after_the_first_refresh(coordinator: VoltalisLivePowerCoordinator) -> dict[int, LivePower]:
+        nonlocal request_count
+        request_count += 1
+        if is_down and request_count > 1:
+            raise VoltalisConnectionException("down")
+        return await get_data(coordinator)
+
+    async def wait(delay: timedelta) -> None:
+        freezer.tick(delay)
+        async_fire_time_changed(fixture.hass)
+        await fixture.hass.async_block_till_done(True)
+
+    monkeypatch.setattr(VoltalisLivePowerCoordinator, "_get_data", fail_after_the_first_refresh)
+    await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    # Home Assistant may group the requests of several entities in a last one, 10 seconds later
+    await wait(timedelta(seconds=11))
+    assert fixture.get_entity_state(entity_id).state == STATE_UNAVAILABLE
+
+    is_down = False
+    request_count = 0
+    await wait(VoltalisLivePowerCoordinator.RETRY_DELAY + timedelta(seconds=1))
+    assert request_count == 1
+    assert fixture.get_entity_state(entity_id).state != STATE_UNAVAILABLE
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

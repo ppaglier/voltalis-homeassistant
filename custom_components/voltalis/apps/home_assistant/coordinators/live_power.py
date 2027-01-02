@@ -45,9 +45,7 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
 
     def stop_time_tracking(self) -> None:
         """Stop the time tracking."""
-        if self.__cancel_retry:
-            self.__cancel_retry()
-            self.__cancel_retry = None
+        self.__unschedule_retry()
 
         if not self.__stop_time_tracking:
             return
@@ -58,16 +56,21 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
     @callback
     def __scheduled_update(self, scheduled_at: datetime) -> None:
         """Triggered by time tracker at the scheduled time."""
-        self.hass.async_create_task(self.__refresh_or_retry())
-
-    async def __refresh_or_retry(self) -> None:
-        """Refresh the data, and plan one retry instead of staying unavailable until the next slot."""
         # Request a refresh (will call _async_update_data)
-        await self.async_request_refresh()
+        self.hass.async_create_task(self.async_request_refresh())
+
+    @callback
+    def _async_refresh_finished(self) -> None:
+        """Plan one retry when the connection is lost, whatever requested the refresh."""
+        super()._async_refresh_finished()
+
+        if self.last_update_success:
+            self.__unschedule_retry()
+            return
 
         # Only the first failure of an outage is an UpdateFailedUnreachable: a long outage is not retried at every slot
-        has_lost_connection = not self.last_update_success and isinstance(self.last_exception, UpdateFailedUnreachable)
-        # The entry may have been unloaded during the request
+        has_lost_connection = isinstance(self.last_exception, UpdateFailedUnreachable)
+        # Not tracking: the entry is not set up yet, or it was unloaded during the request
         if has_lost_connection and self.__stop_time_tracking and self.__cancel_retry is None:
             self.__cancel_retry = async_call_later(self.hass, self.RETRY_DELAY, self.__retry)
 
@@ -75,6 +78,11 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
     def __retry(self, _: datetime) -> None:
         self.__cancel_retry = None
         self.hass.async_create_task(self.async_request_refresh())
+
+    def __unschedule_retry(self) -> None:
+        if self.__cancel_retry:
+            self.__cancel_retry()
+            self.__cancel_retry = None
 
     async def _get_data(self) -> dict[int, LivePower]:
         """Fetch updated data from the Voltalis API."""
