@@ -111,7 +111,7 @@ async def async_setup_entry(
     all_entities: dict[str, VoltalisBaseEntity] = {
         sensor.unique_internal_name: sensor for sensor in (energy_contract_sensors + system_sensors + device_sensors)
     }
-    async_add_entities(all_entities.values(), update_before_add=True)
+    async_add_entities(all_entities.values())
     voltalis_home_assistant_module.logger.info(
         "Added %s Voltalis sensor entities: %s",
         len(all_entities),

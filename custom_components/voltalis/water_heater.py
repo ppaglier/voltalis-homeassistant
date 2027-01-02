@@ -39,7 +39,7 @@ async def async_setup_entry(
     all_entities: dict[str, VoltalisBaseEntity] = {
         sensor.unique_internal_name: sensor for sensor in water_heater_entities
     }
-    async_add_entities(all_entities.values(), update_before_add=True)
+    async_add_entities(all_entities.values())
     voltalis_home_assistant_module.logger.info(
         "Added %s Voltalis water heater entities: %s",
         len(all_entities),

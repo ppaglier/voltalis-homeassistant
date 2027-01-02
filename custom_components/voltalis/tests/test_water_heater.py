@@ -1,6 +1,7 @@
 """E2E tests for the Voltalis water heater platform."""
 
 from collections.abc import AsyncGenerator
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.water_heater.const import (
@@ -12,11 +13,13 @@ from homeassistant.components.water_heater.const import (
 from homeassistant.components.water_heater.const import DOMAIN as WATER_HEATER_DOMAIN
 from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.water_heaters.water_heater_current_operations_enum import (  # noqa: E501
     WaterHeaterCurrentOperationEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 
 @pytest.mark.e2e
@@ -180,6 +183,57 @@ async def test_water_heater_entity_has_icon(fixture: HomeAssistantFixture, entit
     water_heater_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in water_heater_entity.attributes or water_heater_entity.attributes.get("icon") is None
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_goes_back_to_the_first_operation(fixture: HomeAssistantFixture) -> None:
+    """Regression: turned on twice, the away mode went back to "off", without hot water."""
+
+    entity_id = "water_heater.water_heater_1"
+    for away_mode in (True, True, False):
+        await fixture.async_call_service(
+            WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: away_mode}
+        )
+        # At once, without waiting for the next refresh
+        expected = "on" if away_mode else "off"
+        assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == expected
+
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_coordinator)
+    assert fixture.get_entity_state(entity_id).state == WaterHeaterCurrentOperationEnum.ON.value
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_ends_when_turned_on_elsewhere(fixture: HomeAssistantFixture) -> None:
+    """Regression: the away mode stayed on although the Voltalis application had turned the device on."""
+
+    entity_id = "water_heater.water_heater_1"
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    manual_settings = list(fixture.voltalis_server.get_storage()["manual_settings"].values())
+    await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: True})
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "on"
+
+    fixture.voltalis_server.given_manual_settings(manual_settings)
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "off"
+
+
+@pytest.mark.e2e
+async def test_water_heater_away_mode_stays_on_when_the_change_fails(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the away mode looked off although the device was still off."""
+
+    entity_id = "water_heater.water_heater_1"
+    await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: True})
+
+    module = fixture.get_home_assistant_voltalis_module()
+    monkeypatch.setattr(
+        module.set_water_heater_operation_handler, "handle", AsyncMock(side_effect=VoltalisConnectionException("down"))
+    )
+    with pytest.raises(HomeAssistantError, match="Voltalis could not apply the change: down"):
+        await fixture.async_call_service(WATER_HEATER_DOMAIN, SERVICE_SET_AWAY_MODE, entity_id, {ATTR_AWAY_MODE: False})
+    assert fixture.get_entity_state(entity_id).attributes[ATTR_AWAY_MODE] == "on"
 
 
 # We can't use the module-level because of the hass fixture scope

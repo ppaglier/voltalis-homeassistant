@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import callback
 from propcache.api import cached_property
@@ -42,10 +44,16 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
             self.__none_program_option: None,
         }
         for program in data.values():
-            if program.name not in programs:
-                programs[program.name] = program
+            programs[self.__get_option(program, data.values())] = program
 
         return programs
+
+    @staticmethod
+    def __get_option(program: Program, programs: Iterable[Program]) -> str:
+        """Option of a program: its name, followed by its id if an older program already has this name."""
+
+        first_id = min(other.id for other in programs if other.name == program.name)
+        return program.name if program.id == first_id else f"{program.name} (#{program.id})"
 
     def _get_program_by_name(self, name: str) -> Program | None:
         """Get a program by its name."""
@@ -63,11 +71,10 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
 
-        enabled_programs = [program for program in self.__programs.values() if program and program.enabled]
-        if len(enabled_programs) > 0:
-            self._attr_current_option = enabled_programs[0].name
-        else:
-            self._attr_current_option = self.__none_program_option
+        self._attr_current_option = next(
+            (option for option, program in self.__programs.items() if program and program.enabled),
+            self.__none_program_option,
+        )
         # The base class invalidates cached properties (availability, options), then writes the state
         super()._handle_coordinator_update()
 
@@ -75,12 +82,11 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
         """Change the selected program mode."""
 
         new_program = self._get_program_by_name(option)
-        try:
+        async with self._async_voltalis_action():
             await self._voltalis_module.set_program_handler.handle(
                 new_program=new_program,
                 enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
             )
-            self._attr_current_option = new_program.name if new_program else self.__none_program_option
-        finally:
-            # Also after a failure: some of the programs may have changed
-            await self.coordinator.async_request_refresh()
+            self._attr_current_option = option
+            # At once: the refresh is delayed when another one was just done
+            self.async_write_ha_state()

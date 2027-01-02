@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from datetime import timedelta
+from unittest.mock import patch
 
 import probatio
 import pytest
@@ -9,6 +10,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate.const import (
     ATTR_HVAC_MODE,
     ATTR_PRESET_MODE,
+    PRESET_ECO,
     SERVICE_SET_HVAC_MODE,
     SERVICE_SET_PRESET_MODE,
     SERVICE_SET_TEMPERATURE,
@@ -17,8 +19,10 @@ from homeassistant.components.climate.const import (
 from homeassistant.components.climate.const import (
     DOMAIN as CLIMATE_DOMAIN,
 )
-from homeassistant.const import ATTR_TEMPERATURE, SERVICE_TURN_OFF, SERVICE_TURN_ON
+from homeassistant.const import ATTR_DEVICE_ID, ATTR_TEMPERATURE, SERVICE_TURN_OFF, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -607,6 +611,98 @@ async def test_climate_has_service_disable_manual_mode(fixture: HomeAssistantFix
         .build()
     )
     fixture.compare_data(coordinator.data[device_id].manual_setting, expected_manual_setting)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "hvac_mode,expected_mode,expected_target",
+    [(HVACMode.HEAT, DeviceModeEnum.TEMPERATURE, 22.0), (HVACMode.OFF, None, None)],
+)
+async def test_climate_set_temperature_with_an_hvac_mode(
+    fixture: HomeAssistantFixture,
+    hvac_mode: HVACMode,
+    expected_mode: DeviceModeEnum | None,
+    expected_target: float | None,
+) -> None:
+    """Regression: the HVAC mode was ignored, so "off" turned the heater on."""
+
+    entity_id = "climate.heater_1"
+    await fixture.async_call_service(
+        CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, entity_id, {ATTR_TEMPERATURE: 22.0, ATTR_HVAC_MODE: hvac_mode}
+    )
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state == hvac_mode
+    manual_setting = coordinator.data[1].manual_setting
+    assert manual_setting is not None
+    assert manual_setting.is_on is (hvac_mode is HVACMode.HEAT)
+    if expected_mode is not None:
+        assert (manual_setting.mode, manual_setting.temperature_target) == (expected_mode, expected_target)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("current,expected", [(18.0, 23.0), (24.0, 26.0), (29.0, 30.0)])
+async def test_climate_quick_boost_never_lowers_the_target(
+    fixture: HomeAssistantFixture, current: float, expected: float
+) -> None:
+    """Regression: a heater at 24 degrees was set to the comfort mode, which can be colder."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    device = coordinator.data[1]
+    programming = device.programming.model_copy(
+        update={"mode": DeviceModeEnum.TEMPERATURE, "temperature_target": current}
+    )
+    coordinator.async_set_updated_data({**coordinator.data, 1: device.model_copy(update={"programming": programming})})
+
+    await fixture.async_call_service(DOMAIN, "set_quick_boost", "climate.heater_1", {"duration_hours": 1})
+    manual_setting = fixture.voltalis_server.get_storage()["manual_settings"][1]
+    assert (manual_setting.mode, manual_setting.temperature_target) == (DeviceModeEnum.TEMPERATURE, expected)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("service_id", ["set_manual_mode", "set_quick_boost"])
+@pytest.mark.parametrize("temperature", [6.5, 30.5, "nan"])
+async def test_climate_services_reject_a_temperature_out_of_range(
+    fixture: HomeAssistantFixture, service_id: str, temperature: float | str
+) -> None:
+    """Regression: the limits of the entity only applied to the actions of Home Assistant."""
+
+    manual_setting = fixture.voltalis_server.get_storage()["manual_settings"][1]
+    with pytest.raises(ServiceValidationError, match="is not between 7.0 °C and 30.0 °C"):
+        await fixture.async_call_service(DOMAIN, service_id, "climate.heater_1", {"temperature": temperature})
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1] == manual_setting
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("service_id", ["set_manual_mode", "disable_manual_mode", "set_quick_boost"])
+async def test_climate_services_accept_every_kind_of_target(fixture: HomeAssistantFixture, service_id: str) -> None:
+    """Regression: a device or an area, which the interface offers, was refused."""
+
+    registry_entry = entity_registry.async_get(fixture.hass).async_get("climate.heater_1")
+    assert registry_entry is not None
+    with patch.object(
+        fixture.get_home_assistant_voltalis_module().device_coordinator, "async_request_refresh"
+    ) as refresh:
+        await fixture.hass.services.async_call(
+            DOMAIN, service_id, target={ATTR_DEVICE_ID: registry_entry.device_id}, blocking=True
+        )
+    # Regression: the end of the manual mode was only shown at the next refresh
+    refresh.assert_called_once()
+
+
+@pytest.mark.e2e
+async def test_climate_without_manual_setting_keeps_its_state(fixture: HomeAssistantFixture) -> None:
+    """Regression: reading the preset failed, and so did every state of the entity."""
+
+    fixture.voltalis_server.given_manual_settings([])
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().device_coordinator)
+    assert fixture.get_entity_state("climate.heater_1").attributes[ATTR_PRESET_MODE] == PRESET_ECO
+
+    with pytest.raises(HomeAssistantError, match="does not support manual settings"):
+        await fixture.async_call_service(
+            CLIMATE_DOMAIN, SERVICE_SET_TEMPERATURE, "climate.heater_1", {ATTR_TEMPERATURE: 20.0}
+        )
 
 
 # We can't use the module-level because of the hass fixture scope

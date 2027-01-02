@@ -1,8 +1,9 @@
 from typing import Any
 
 from homeassistant.components.climate import ClimateEntity
-from homeassistant.components.climate.const import ClimateEntityFeature, HVACAction, HVACMode
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.components.climate.const import ATTR_HVAC_MODE, ClimateEntityFeature, HVACAction, HVACMode
+from homeassistant.const import ATTR_TEMPERATURE
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.converters import (
@@ -21,6 +22,7 @@ from custom_components.voltalis.const import (
     CLIMATE_BOOST_TEMP_INCREASE,
     CLIMATE_TEMP_STEP,
     CLIMATE_UNIT,
+    DOMAIN,
 )
 from custom_components.voltalis.lib.application.devices_management.commands.disable_manual_mode_command import (
     DisableManualModeCommand,
@@ -130,18 +132,22 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         return device.programming.default_temperature
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set new target temperature."""
+        """Set new target temperature, and the HVAC mode given with it."""
 
-        await self._voltalis_module.set_device_temperature_handler.handle(
-            SetDeviceTemperatureCommand(
-                device=self._current_device,
-                mode=DeviceModeEnum.TEMPERATURE,
-                temperature=kwargs.get("temperature"),
+        hvac_mode = kwargs.get(ATTR_HVAC_MODE)
+        if hvac_mode is not None and hvac_mode != HVACMode.HEAT:
+            # A temperature is a manual setting: it applies neither when off nor during the automatic planning
+            await self.async_set_hvac_mode(hvac_mode)
+            return
+
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_temperature_handler.handle(
+                SetDeviceTemperatureCommand(
+                    device=self._current_device,
+                    mode=DeviceModeEnum.TEMPERATURE,
+                    temperature=kwargs.get(ATTR_TEMPERATURE),
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     # ------------------------------------------------------------------
     # HVAC mode handling
@@ -182,36 +188,32 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             ClimateModeEnum.AUTO: ClimateActionEnum.IDLE,
         }
 
-        await self._voltalis_module.set_climate_action_handler.handle(
-            SetClimateActionCommand(
-                device=self._current_device,
-                action=mode_to_action[CLIMATE_MODE_FROM_HA[hvac_mode]],
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_climate_action_handler.handle(
+                SetClimateActionCommand(
+                    device=self._current_device,
+                    action=mode_to_action[CLIMATE_MODE_FROM_HA[hvac_mode]],
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:
         """Turn the entity on."""
 
-        await self._voltalis_module.set_device_temperature_handler.handle(
-            SetDeviceTemperatureCommand(
-                device=self._current_device,
-                mode=self._current_device.programming.mode or DeviceModeEnum.ECO,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_temperature_handler.handle(
+                SetDeviceTemperatureCommand(
+                    device=self._current_device,
+                    mode=self._current_device.programming.mode or DeviceModeEnum.ECO,
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self) -> None:
         """Turn the entity off."""
 
-        await self._voltalis_module.turn_off_device_handler.handle(TurnOffDeviceCommand(device=self._current_device))
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
+        async with self._async_voltalis_action():
+            await self._voltalis_module.turn_off_device_handler.handle(
+                TurnOffDeviceCommand(device=self._current_device)
+            )
 
     # ------------------------------------------------------------------
     # Preset mode handling
@@ -221,9 +223,6 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     def preset_mode(self) -> str | None:
         """Return current preset mode."""
         device = self._current_device
-
-        if device.manual_setting is None:
-            raise HomeAssistantError(f"Device {device.id} does not support manual settings")
 
         preset = self._voltalis_module.get_device_preset_handler.handle(
             GetDevicePresetQuery(
@@ -238,16 +237,14 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set new preset mode."""
 
-        await self._voltalis_module.set_device_preset_handler.handle(
-            SetDevicePresetCommand(
-                device=self._current_device,
-                preset=self.__preset_from_ha(preset_mode),
-                climate_mode=True,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_preset_handler.handle(
+                SetDevicePresetCommand(
+                    device=self._current_device,
+                    preset=self.__preset_from_ha(preset_mode),
+                    climate_mode=True,
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     @staticmethod
     def __preset_from_ha(preset_mode: str) -> DeviceCurrentPresetEnum:
@@ -266,6 +263,21 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     # ------------------------------------------------------------------
     # Service action methods
     # ------------------------------------------------------------------
+    def __check_temperature(self, temperature: float | None) -> None:
+        """Apply the limits of the climate entity, like Home Assistant does for its own actions."""
+
+        if temperature is None or self.min_temp <= temperature <= self.max_temp:
+            return
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="temperature_out_of_range",
+            translation_placeholders={
+                "temperature": str(temperature),
+                "min_temp": str(self.min_temp),
+                "max_temp": str(self.max_temp),
+            },
+        )
+
     async def async_service_set_manual_mode(
         self,
         preset_mode: str | None = None,
@@ -274,18 +286,18 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
     ) -> None:
         """Service action to set manual mode with preset or temperature."""
 
-        if preset_mode is not None:
-            await self._voltalis_module.set_device_preset_handler.handle(
-                SetDevicePresetCommand(
-                    device=self._current_device,
-                    temperature=temperature,
-                    preset=self.__preset_from_ha(preset_mode),
-                    duration_hours=duration_hours,
-                )
-            )
+        self.__check_temperature(temperature)
 
-            # Refresh coordinator data
-            await self.coordinator.async_request_refresh()
+        if preset_mode is not None:
+            async with self._async_voltalis_action():
+                await self._voltalis_module.set_device_preset_handler.handle(
+                    SetDevicePresetCommand(
+                        device=self._current_device,
+                        temperature=temperature,
+                        preset=self.__preset_from_ha(preset_mode),
+                        duration_hours=duration_hours,
+                    )
+                )
 
             return
 
@@ -295,24 +307,23 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             # Use TEMPERATURE mode if temperature is specified
             target_mode = DeviceModeEnum.TEMPERATURE
 
-        await self._voltalis_module.set_device_temperature_handler.handle(
-            SetDeviceTemperatureCommand(
-                device=self._current_device,
-                mode=target_mode,
-                temperature=temperature,
-                duration_hours=duration_hours,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_temperature_handler.handle(
+                SetDeviceTemperatureCommand(
+                    device=self._current_device,
+                    mode=target_mode,
+                    temperature=temperature,
+                    duration_hours=duration_hours,
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     async def async_service_disable_manual_mode(self) -> None:
         """Service action to disable manual mode and return to automatic planning."""
 
-        await self._voltalis_module.disable_manual_mode_handler.handle(
-            DisableManualModeCommand(device=self._current_device)
-        )
+        async with self._async_voltalis_action():
+            await self._voltalis_module.disable_manual_mode_handler.handle(
+                DisableManualModeCommand(device=self._current_device)
+            )
 
     async def async_service_set_quick_boost(
         self,
@@ -320,6 +331,8 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         temperature: float | None = None,
     ) -> None:
         """Service action to quickly boost heating for a short period."""
+
+        self.__check_temperature(temperature)
         device = self._current_device
 
         if device.manual_setting is None:
@@ -328,12 +341,12 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         target_mode = DeviceModeEnum.COMFORT
         target_temp = self._voltalis_module.config.default_comfort_temp + CLIMATE_BOOST_TEMP_INCREASE
 
-        # If the device is in temperature mode, we can boost by increasing the target temperature above comfort temp
-        if (
-            self.preset_mode == PRESET_TO_HA[DeviceCurrentPresetEnum.TEMPERATURE]
-            and device.programming.temperature_target is not None
-        ):
-            target_temp = device.programming.temperature_target + CLIMATE_BOOST_TEMP_INCREASE
+        # In temperature mode, the comfort mode could be colder than the current target: a boost never lowers it
+        current_temp = device.programming.temperature_target
+        if device.programming.mode is DeviceModeEnum.TEMPERATURE and current_temp is not None:
+            target_mode = DeviceModeEnum.TEMPERATURE
+            boosted_temp = max(target_temp, current_temp + CLIMATE_BOOST_TEMP_INCREASE)
+            target_temp = max(current_temp, min(boosted_temp, self.max_temp))
 
         # Determine the mode to use
         if temperature is not None:
@@ -341,14 +354,12 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             target_mode = DeviceModeEnum.TEMPERATURE
             target_temp = temperature
 
-        await self._voltalis_module.set_device_temperature_handler.handle(
-            SetDeviceTemperatureCommand(
-                device=device,
-                mode=target_mode,
-                temperature=target_temp,
-                duration_hours=duration_hours,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_temperature_handler.handle(
+                SetDeviceTemperatureCommand(
+                    device=device,
+                    mode=target_mode,
+                    temperature=target_temp,
+                    duration_hours=duration_hours,
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()

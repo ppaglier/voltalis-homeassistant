@@ -1,6 +1,7 @@
 """E2E tests for the Voltalis switch platform."""
 
 from collections.abc import AsyncGenerator
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.switch.const import DOMAIN as SWITCH_DOMAIN
@@ -118,6 +119,17 @@ async def test_switch_entity_has_icon(fixture: HomeAssistantFixture, entity_id: 
     switch_entity = fixture.get_entity_state(entity_id)
     # Check that icon attribute exists (can be mdi:* format or None)
     assert "icon" in switch_entity.attributes or switch_entity.attributes.get("icon") is None
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("service", [SERVICE_TURN_ON, SERVICE_TURN_OFF])
+async def test_switch_shows_the_change_without_waiting(fixture: HomeAssistantFixture, service: str) -> None:
+    """Regression: turning off was only shown at the next refresh."""
+
+    coordinator = fixture.get_home_assistant_voltalis_module().device_coordinator
+    with patch.object(coordinator, "async_request_refresh") as refresh:
+        await fixture.async_call_service(SWITCH_DOMAIN, service, "switch.heater_1_device_switch")
+    refresh.assert_called_once()
 
 
 # We can't use the module-level because of the hass fixture scope

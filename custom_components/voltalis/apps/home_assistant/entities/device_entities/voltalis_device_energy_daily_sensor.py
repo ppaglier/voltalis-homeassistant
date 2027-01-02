@@ -43,7 +43,7 @@ class VoltalisDeviceEnergyDailySensor(VoltalisDeviceEntity, SensorEntity):  # py
 
         data = self._voltalis_module.device_energy_daily_coordinator.data.get(self._device.id)
         if data is None:
-            self._voltalis_module.logger.warning(
+            self._voltalis_module.logger.debug(
                 "Daily energy %s data for device %s is None", self.__sensor_type, self._device.id
             )
             super()._handle_coordinator_update()

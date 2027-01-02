@@ -47,7 +47,7 @@ class VoltalisDeviceProgrammingSensor(VoltalisDeviceEntity, SensorEntity):  # py
 
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         if device is None:
-            self._voltalis_module.logger.warning("Device %s not found in coordinator data", self._device.id)
+            self._voltalis_module.logger.debug("Device %s not found in coordinator data", self._device.id)
             super()._handle_coordinator_update()
             return
 

@@ -27,9 +27,9 @@ class VoltalisEnergyContractSubscribedPowerSensor(VoltalisEnergyContractEntity, 
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
 
-        energy_contract = self._voltalis_module.energy_contract_coordinator.data.get(self._energy_contract.id)
+        energy_contract = self._current_energy_contract
         if energy_contract is None:
-            self._voltalis_module.logger.warning("Energy contract with id %s is None", self._energy_contract.id)
+            self._voltalis_module.logger.debug("Energy contract with id %s is None", self._energy_contract.id)
             super()._handle_coordinator_update()
             return
 

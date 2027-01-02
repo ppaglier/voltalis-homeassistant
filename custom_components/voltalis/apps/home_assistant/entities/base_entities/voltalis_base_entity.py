@@ -1,10 +1,15 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisException
 
 
 class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any]]]):
@@ -29,6 +34,22 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
         await super().async_added_to_hass()
         if self.coordinator.data is not None:
             self._handle_coordinator_update()
+
+    @asynccontextmanager
+    async def _async_voltalis_action(self) -> AsyncIterator[None]:
+        """Run the handlers of an action: show their errors to the user, then refresh the data."""
+
+        try:
+            yield
+        except VoltalisException as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="action_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        finally:
+            # Also after a failure: Voltalis may have accepted the change, or a part of it
+            await self.coordinator.async_request_refresh()
 
     @property
     def unique_internal_name(self) -> str:

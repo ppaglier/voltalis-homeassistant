@@ -40,7 +40,7 @@ class VoltalisDeviceSwitch(VoltalisDeviceEntity, SwitchEntity):  # pyright: igno
         """Handle updated data from the coordinator."""
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         if device is None:
-            self._voltalis_module.logger.warning("Device %s not found in coordinator data", self._device.id)
+            self._voltalis_module.logger.debug("Device %s not found in coordinator data", self._device.id)
             super()._handle_coordinator_update()
             return
 
@@ -67,24 +67,23 @@ class VoltalisDeviceSwitch(VoltalisDeviceEntity, SwitchEntity):  # pyright: igno
         """
 
         if not is_on:
-            await self._voltalis_module.turn_off_device_handler.handle(
-                TurnOffDeviceCommand(
-                    device=self._current_device,
-                    duration_hours=None,  # Indefinite until user turns it back on
+            async with self._async_voltalis_action():
+                await self._voltalis_module.turn_off_device_handler.handle(
+                    TurnOffDeviceCommand(
+                        device=self._current_device,
+                        duration_hours=None,  # Indefinite until user turns it back on
+                    )
                 )
-            )
             return
 
-        await self._voltalis_module.set_device_temperature_handler.handle(
-            SetDeviceTemperatureCommand(
-                device=self._current_device,
-                mode=self.__on_mode,
-                duration_hours=None,  # Indefinite until user turns it back off
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_temperature_handler.handle(
+                SetDeviceTemperatureCommand(
+                    device=self._current_device,
+                    mode=self.__on_mode,
+                    duration_hours=None,  # Indefinite until user turns it back off
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     # ------------------------------------------------------------------
     # Availability handling override

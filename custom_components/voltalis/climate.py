@@ -45,7 +45,7 @@ async def async_setup_entry(
             climate_entities.append(VoltalisClimate(entry, device))
 
     all_entities: dict[str, VoltalisBaseEntity] = {sensor.unique_internal_name: sensor for sensor in climate_entities}
-    async_add_entities(all_entities.values(), update_before_add=True)
+    async_add_entities(all_entities.values())
     voltalis_home_assistant_module.logger.info(
         "Added %s Voltalis climate entities: %s",
         len(all_entities),
@@ -58,7 +58,6 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "set_manual_mode",
         {
-            probatio.Required("entity_id"): cv.entity_ids,
             probatio.Optional("preset_mode"): cv.string,
             probatio.Optional("temperature"): probatio.Coerce(float),
             probatio.Optional("duration_hours"): probatio.Any(None, DURATION_HOURS_VALIDATOR),
@@ -68,16 +67,13 @@ async def async_setup_entry(
 
     platform.async_register_entity_service(
         "disable_manual_mode",
-        {
-            probatio.Required("entity_id"): cv.entity_ids,
-        },
+        None,
         "async_service_disable_manual_mode",
     )
 
     platform.async_register_entity_service(
         "set_quick_boost",
         {
-            probatio.Required("entity_id"): cv.entity_ids,
             probatio.Optional("duration_hours", default=CLIMATE_BOOST_DURATION): DURATION_HOURS_VALIDATOR,
             probatio.Optional("temperature"): probatio.Coerce(float),
         },

@@ -2,6 +2,7 @@ from typing import Any
 
 from homeassistant.components.water_heater import WaterHeaterEntity
 from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
+from homeassistant.core import callback
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.converters import (
@@ -56,6 +57,8 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
         self._attr_operation_list = list(WATER_HEATER_OPERATION_TO_HA.values())
         self._attr_is_away_mode_on = False
         self.__before_away_mode_operation: WaterHeaterCurrentOperationEnum | None = None
+        # An answer requested before the away mode can still arrive: it must not end it
+        self.__is_away_mode_confirmed = False
 
     @property
     def _current_device(self) -> DeviceDto:
@@ -105,31 +108,56 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity):  # pyright: 
     async def __async_set_operation(self, operation: WaterHeaterCurrentOperationEnum) -> None:
         """Set new operation mode from a library value."""
 
-        self._attr_is_away_mode_on = False
-
-        await self._voltalis_module.set_water_heater_operation_handler.handle(
-            SetWaterHeaterOperationCommand(
-                device=self._current_device,
-                operation_mode=operation,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_water_heater_operation_handler.handle(
+                SetWaterHeaterOperationCommand(
+                    device=self._current_device,
+                    operation_mode=operation,
+                )
             )
-        )
-
-        await self.coordinator.async_request_refresh()
+            # Only once Voltalis accepted the change. Any operation ends the away mode
+            self.__set_away_mode(False)
+            self.async_write_ha_state()
 
     # ------------------------------------------------------------------
     # Away mode handling
     # ------------------------------------------------------------------
 
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator."""
+
+        if self._attr_is_away_mode_on and self._device.id in self.coordinator.data:
+            if self.__current_operation is WaterHeaterCurrentOperationEnum.OFF:
+                self.__is_away_mode_confirmed = True
+            elif self.__is_away_mode_confirmed:
+                # Turned on elsewhere, for example in the Voltalis application
+                self.__set_away_mode(False)
+        super()._handle_coordinator_update()
+
+    def __set_away_mode(self, is_on: bool) -> None:
+        self._attr_is_away_mode_on = is_on
+        self.__is_away_mode_confirmed = False
+
     async def async_turn_away_mode_on(self) -> None:
         """Enable away mode by turning off the water heater."""
-        self.__before_away_mode_operation = self.__current_operation
+
+        if self._attr_is_away_mode_on:
+            # The operation to go back to is already known: the current one is "off"
+            return
+
+        before_away_mode_operation = self.__current_operation
         await self.__async_set_operation(WaterHeaterCurrentOperationEnum.OFF)
-        self._attr_is_away_mode_on = True
+        self.__before_away_mode_operation = before_away_mode_operation
+        self.__set_away_mode(True)
+        self.__is_away_mode_confirmed = self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
+        self.async_write_ha_state()
 
     async def async_turn_away_mode_off(self) -> None:
-        """Disable away mode by returning to automatic operation."""
+        """Disable away mode by returning to the previous operation (automatic if it is unknown)."""
+
         await self.__async_set_operation(self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO)
-        self._attr_is_away_mode_on = False
+        self.__before_away_mode_operation = None
 
     # ------------------------------------------------------------------
     # On/Off handling

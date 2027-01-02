@@ -73,7 +73,7 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         """Handle updated data from the coordinator."""
         device = self._voltalis_module.device_coordinator.data.get(self._device.id)
         if device is None:
-            self._voltalis_module.logger.warning("Device %s not found in coordinator data", self._device.id)
+            self._voltalis_module.logger.debug("Device %s not found in coordinator data", self._device.id)
             super()._handle_coordinator_update()
             return
 
@@ -98,17 +98,15 @@ class VoltalisDevicePresetSelect(VoltalisDeviceEntity, SelectEntity):  # pyright
         if not device.manual_setting:
             raise HomeAssistantError(f"Manual setting not available for device {device.id}")
 
-        await self._voltalis_module.set_device_preset_handler.handle(
-            SetDevicePresetCommand(
-                device=device,
-                preset=PRESET_FROM_HA[option],
-                duration_hours=None,  # Indefinite until user changes it again
-                has_on_mode=self.__has_on_mode,
+        async with self._async_voltalis_action():
+            await self._voltalis_module.set_device_preset_handler.handle(
+                SetDevicePresetCommand(
+                    device=device,
+                    preset=PRESET_FROM_HA[option],
+                    duration_hours=None,  # Indefinite until user changes it again
+                    has_on_mode=self.__has_on_mode,
+                )
             )
-        )
-
-        # Refresh coordinator data
-        await self.coordinator.async_request_refresh()
 
     # ------------------------------------------------------------------
     # Availability handling override

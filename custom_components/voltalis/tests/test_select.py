@@ -5,15 +5,15 @@ from collections.abc import AsyncGenerator
 import pytest
 from homeassistant.components.select import SERVICE_SELECT_OPTION
 from homeassistant.components.select.const import DOMAIN as SELECT_DOMAIN
-from homeassistant.const import ATTR_OPTION
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_OPTION
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.lib.domain.devices_management.presets.preset_enum import DeviceCurrentPresetEnum
 from custom_components.voltalis.lib.domain.programs_management.programs.program_builder import ProgramBuilder
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
 
 PRESET_ICONS = {
     "comfort": "mdi:home-thermometer",
@@ -298,7 +298,7 @@ async def test_select_program_shows_the_real_state_after_a_failure(
     await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
 
     fixture.voltalis_server.given_unreachable_programs({unreachable_program_id})
-    with pytest.raises(VoltalisConnectionException):
+    with pytest.raises(HomeAssistantError, match="Voltalis could not apply the change"):
         await fixture.async_call_service(
             SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Evening Program"}
         )
@@ -311,6 +311,48 @@ async def test_select_program_shows_the_real_state_after_a_failure(
     await fixture.async_refresh_coordinator(coordinator)
     assert fixture.get_entity_state(entity_id).state == "Evening Program"
     assert [program.id for program in coordinator.data.values() if program.enabled] == [2]
+
+
+@pytest.mark.e2e
+async def test_select_program_offers_every_program_with_the_same_name(fixture: HomeAssistantFixture) -> None:
+    """Regression: only the first one could be selected, and the second one was shown as the first one."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(7).with_name("Night").with_enabled(False).build(),
+            ProgramBuilder().with_id(3).with_name("Night").with_enabled(False).build(),
+        ]
+    )
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    await fixture.async_refresh_coordinator(coordinator)
+    options = fixture.get_entity_state(entity_id).attributes["options"]
+    assert set(options) == {"internal_program-none", "Night", "Night (#7)"}
+
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: "Night (#7)"})
+    await fixture.async_refresh_coordinator(coordinator)
+    assert fixture.get_entity_state(entity_id).state == "Night (#7)"
+    assert [program.id for program in coordinator.data.values() if program.enabled] == [7]
+
+
+@pytest.mark.e2e
+async def test_select_program_shows_each_choice_at_once(fixture: HomeAssistantFixture) -> None:
+    """Regression: a second choice only appeared after the delay between two refreshes."""
+
+    entity_id = "select.voltalis_program"
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("A").with_enabled(False).build(),
+            ProgramBuilder().with_id(2).with_name("B").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(fixture.get_home_assistant_voltalis_module().programs_coordinator)
+
+    for option in ("A", "B"):
+        await fixture.hass.services.async_call(
+            SELECT_DOMAIN, SERVICE_SELECT_OPTION, {ATTR_ENTITY_ID: entity_id, ATTR_OPTION: option}, blocking=True
+        )
+        assert fixture.get_entity_state(entity_id).state == option
 
 
 # We can't use the module-level because of the hass fixture scope

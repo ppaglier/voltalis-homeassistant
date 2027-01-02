@@ -65,7 +65,7 @@ set_quick_boost:
   fields:
     temperature:
       name: Temperature
-      description: The target temperature for boost mode. If not specified, uses comfort mode.
+      description: The target temperature for boost mode. If not specified, raises the current target temperature or uses comfort mode.
       required: false
       example: 22
       selector:

@@ -3,6 +3,7 @@ from typing import Callable
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.const import CURRENCY_EURO, UnitOfEnergy
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_change
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_energy_contract_entity import (
@@ -55,10 +56,18 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
             return "mdi:gauge"
         return "mdi:gauge-empty"
 
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator, without waiting for the next minute."""
+
+        self.hass.async_create_task(self.__update(self.__date_provider.get_now()))
+        # The base class writes the state, also when only the availability changed
+        super()._handle_coordinator_update()
+
     async def __update(self, _: datetime) -> None:
-        energy_contract = self._voltalis_module.energy_contract_coordinator.data.get(self._energy_contract.id)
+        energy_contract = self._current_energy_contract
         if energy_contract is None:
-            self._voltalis_module.logger.warning("Energy contract with id %s is None", self._energy_contract.id)
+            self._voltalis_module.logger.debug("Energy contract with id %s is None", self._energy_contract.id)
             return
 
         current_mode = await self._voltalis_module.get_energy_contract_current_tariff_handler.handle(
@@ -79,7 +88,8 @@ class VoltalisEnergyContractKwhCurrentPriceSensor(VoltalisEnergyContractEntity, 
         has_new_mode = self.__current_mode != current_mode
         self.__current_mode = current_mode
 
-        if new_value is None or (self._attr_native_value == new_value and not has_new_mode):
+        # Without a price, the state becomes unknown: the price of the other tariff would be wrong
+        if self._attr_native_value == new_value and not has_new_mode:
             return
 
         self._attr_native_value = new_value
