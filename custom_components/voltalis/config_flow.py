@@ -1,5 +1,6 @@
 import asyncio
-from typing import cast
+from collections.abc import Mapping
+from typing import Any, cast
 
 import probatio
 from homeassistant import config_entries
@@ -34,11 +35,15 @@ from custom_components.voltalis.const import (
 )
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisAuthenticationException,
+    VoltalisException,
     VoltalisSiteNotFoundException,
 )
 from custom_components.voltalis.lib.domain.shared.providers.http_client import HttpClientException
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_site import VoltalisSiteDto
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
+
+# The bounds also reject "nan" and infinity, which are valid floats
+TEMPERATURE_VALIDATOR = probatio.All(probatio.Coerce(float), probatio.Range(min=0, max=100))
 
 
 class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -131,12 +136,24 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except VoltalisSiteNotFoundException as err:
             raise self.ConfigFlowError("no_sites") from err
         except Exception as err:
+            VoltalisHomeAssistantModule.LOGGER.exception("Unexpected error while checking the Voltalis account")
             raise self.ConfigFlowError("unknown") from err
+        finally:
+            await self.__async_logout(client)
 
         if not sites:
             raise self.ConfigFlowError("no_sites")
 
         return sites
+
+    @staticmethod
+    async def __async_logout(client: VoltalisClientAiohttp) -> None:
+        """Close the session opened to check the account: the entry opens its own one."""
+
+        try:
+            await client.logout()
+        except (RuntimeError, TimeoutError, HttpClientException, VoltalisException) as err:
+            VoltalisHomeAssistantModule.LOGGER.debug("Voltalis logout failed: %s", err)
 
     async def __async_validate(
         self,
@@ -159,16 +176,24 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors["base"] = "unknown"
         return []
 
-    def __get_configured_site_ids(self, *, username: str, sites: list[VoltalisSiteDto]) -> set[str]:
+    @staticmethod
+    def __get_default_site_id(sites: list[VoltalisSiteDto]) -> str | None:
+        return next((site.id for site in sites if site.default), sites[0].id if sites else None)
+
+    def __get_configured_site_ids(
+        self, *, username: str, sites: list[VoltalisSiteDto], ignored_entry_id: str | None = None
+    ) -> set[str]:
         """
         Get the ids of the sites that are already configured, by this account or by another one.
         Unique IDs and statistic IDs start with the site id, so a site can only be added once.
         """
 
-        default_site_id = next((site.id for site in sites if site.default), sites[0].id if sites else None)
+        default_site_id = self.__get_default_site_id(sites)
 
         configured: set[str] = set()
         for entry in self._async_current_entries(include_ignore=False):
+            if entry.entry_id == ignored_entry_id:
+                continue
             site_id = entry.data.get(CONF_SITE_ID)
             if site_id is None:
                 # Entries created before multi-site support have no site id: they use the default site
@@ -264,6 +289,17 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not errors and site_id is not None and all(site.id != str(site_id) for site in sites):
                 errors["base"] = "site_not_found"
 
+            # An entry created before multi-site support takes the default site of the account at its next setup
+            if (
+                not errors
+                and site_id is None
+                and self.__get_default_site_id(sites)
+                in self.__get_configured_site_ids(
+                    username=cast(str, username), sites=sites, ignored_entry_id=entry.entry_id
+                )
+            ):
+                errors["base"] = "site_already_configured"
+
             if not errors:
                 return self.async_update_reload_and_abort(
                     entry,
@@ -305,15 +341,20 @@ class VoltalisConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_input=user_input,
         )
 
-    async def async_step_reauth(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:  # noqa: D401
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> config_entries.ConfigFlowResult:
         """Handle a reauthentication flow.
 
-        Triggered automatically when the existing credentials become invalid.
-        If successful, update the existing entry and abort with a success reason.
+        Triggered automatically when the existing credentials become invalid. Home Assistant gives the data of the
+        entry: these credentials were just refused, so ask for new ones without trying them again.
         """
 
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:
+        """Ask for the new credentials. If they work, update the existing entry and abort with a success reason."""
+
         return await self.__async_step_update_credentials(
-            step_id="reauth",
+            step_id="reauth_confirm",
             success_reason="reauth_successful",
             user_input=user_input,
         )
@@ -332,47 +373,53 @@ class VoltalisOptionsFlowHandler(config_entries.OptionsFlowWithReload):
 
     async def async_step_init(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:
         """Handle options flow."""
-        if user_input is not None:
+        errors: dict[str, str] = {}
+        if user_input is not None and user_input[CONF_CLIMATE_MIN_TEMP] >= user_input[CONF_CLIMATE_MAX_TEMP]:
+            errors["base"] = "invalid_temperature_range"
+
+        if user_input is not None and not errors:
             return self.async_create_entry(title=f"{self.config_entry.title} config", data=user_input)
 
+        # After an error, show again what the user typed
+        values = {**self._config_entry.options, **(user_input or {})}
         data_schema = probatio.Schema(
             {
                 # Log level option
                 probatio.Optional(
                     CONF_LOG_LEVEL,
-                    default=self._config_entry.options.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL),
+                    default=values.get(CONF_LOG_LEVEL, DEFAULT_LOG_LEVEL),
                 ): probatio.In([option.value for option in LogLevelEnum]),
                 # Climate control options
                 probatio.Optional(
                     CONF_CLIMATE_MIN_TEMP,
-                    default=self._config_entry.options.get(CONF_CLIMATE_MIN_TEMP, DEFAULT_CLIMATE_MIN_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_CLIMATE_MIN_TEMP, DEFAULT_CLIMATE_MIN_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 probatio.Optional(
                     CONF_CLIMATE_MAX_TEMP,
-                    default=self._config_entry.options.get(CONF_CLIMATE_MAX_TEMP, DEFAULT_CLIMATE_MAX_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_CLIMATE_MAX_TEMP, DEFAULT_CLIMATE_MAX_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 # Default temperature options
                 probatio.Optional(
                     CONF_DEFAULT_TEMP,
-                    default=self._config_entry.options.get(CONF_DEFAULT_TEMP, DEFAULT_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_DEFAULT_TEMP, DEFAULT_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 probatio.Optional(
                     CONF_DEFAULT_AWAY_TEMP,
-                    default=self._config_entry.options.get(CONF_DEFAULT_AWAY_TEMP, DEFAULT_AWAY_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_DEFAULT_AWAY_TEMP, DEFAULT_AWAY_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 probatio.Optional(
                     CONF_DEFAULT_ECO_TEMP,
-                    default=self._config_entry.options.get(CONF_DEFAULT_ECO_TEMP, DEFAULT_ECO_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_DEFAULT_ECO_TEMP, DEFAULT_ECO_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 probatio.Optional(
                     CONF_DEFAULT_COMFORT_TEMP,
-                    default=self._config_entry.options.get(CONF_DEFAULT_COMFORT_TEMP, DEFAULT_COMFORT_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_DEFAULT_COMFORT_TEMP, DEFAULT_COMFORT_TEMP),
+                ): TEMPERATURE_VALIDATOR,
                 probatio.Optional(
                     CONF_DEFAULT_WATER_HEATER_TEMP,
-                    default=self._config_entry.options.get(CONF_DEFAULT_WATER_HEATER_TEMP, DEFAULT_WATER_HEATER_TEMP),
-                ): probatio.Coerce(float),
+                    default=values.get(CONF_DEFAULT_WATER_HEATER_TEMP, DEFAULT_WATER_HEATER_TEMP),
+                ): TEMPERATURE_VALIDATOR,
             }
         )
 
-        return self.async_show_form(step_id="init", data_schema=data_schema)
+        return self.async_show_form(step_id="init", data_schema=data_schema, errors=errors)

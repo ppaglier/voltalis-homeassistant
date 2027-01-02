@@ -34,6 +34,18 @@
           "username": "L'adresse e-mail associée à votre compte Voltalis.",
           "password": "Le mot de passe de votre compte Voltalis."
         }
+      },
+      "reauth_confirm": {
+        "title": "Se reconnecter à Voltalis",
+        "description": "Voltalis a refusé les identifiants de cette entrée. Saisissez-les à nouveau.",
+        "data": {
+          "username": "Adresse e-mail",
+          "password": "Mot de passe"
+        },
+        "data_description": {
+          "username": "L'adresse e-mail associée à votre compte Voltalis.",
+          "password": "Le mot de passe de votre compte Voltalis."
+        }
       }
     },
     "error": {
@@ -43,11 +55,13 @@
       "missing_fields": "Tous les champs sont obligatoires",
       "invalid_input": "Les données saisies sont invalides",
       "no_sites": "Aucun site trouvé pour ce compte Voltalis",
-      "site_not_found": "Le site configuré pour cette entrée n'est plus disponible sur ce compte Voltalis"
+      "site_not_found": "Le site configuré pour cette entrée n'est plus disponible sur ce compte Voltalis",
+      "site_already_configured": "Le site de ce compte est déjà configuré dans une autre entrée"
     },
     "abort": {
       "already_configured": "Tous les sites de ce compte sont déjà configurés",
-      "reconfigure_successful": "La configuration a été mise à jour avec succès"
+      "reconfigure_successful": "La configuration a été mise à jour avec succès",
+      "reauth_successful": "La configuration a été mise à jour avec succès"
     }
   },
   "options": {
@@ -75,6 +89,9 @@
           "default_water_heater_temp": "Température cible par défaut pour le chauffe-eau (Celsius)."
         }
       }
+    },
+    "error": {
+      "invalid_temperature_range": "La température minimale doit être inférieure à la température maximale"
     }
   },
   "entity": {
@@ -145,7 +162,8 @@
           "away": "Absence/Hors-gel",
           "temperature": "Température",
           "on": "Marche",
-          "none": "Arrêt"
+          "none": "Arrêt",
+          "auto": "Auto"
         }
       },
       "energy_contract_subscribed_power": {
@@ -234,6 +252,12 @@
     },
     "stop_load_shedding_failed": {
       "message": "Voltalis n'a pas suspendu le délestage. Vous pourrez réessayer à partir du {available_at}."
+    },
+    "action_failed": {
+      "message": "Voltalis n'a pas pu appliquer le changement : {error}"
+    },
+    "temperature_out_of_range": {
+      "message": "La température {temperature} °C n'est pas comprise entre {min_temp} °C et {max_temp} °C."
     }
   },
   "services": {
@@ -265,7 +289,7 @@
       "fields": {
         "temperature": {
           "name": "Température",
-          "description": "La température cible pour le mode boost. Si non spécifiée, utilise le mode confort."
+          "description": "La température cible pour le mode boost. Si non spécifiée, augmente la température actuelle de l'appareil ou utilise le mode confort."
         },
         "duration_hours": {
           "name": "Durée (heures)",
