@@ -677,7 +677,7 @@ If you also want to remove the integration files:
 
 ## Data Privacy
 
-This integration communicates directly with the Voltalis API using your credentials. Home Assistant stores your credentials in clear text in its `.storage` folder, like those of the other integrations: protect the access to this folder and to your backups. No data is sent to any third party other than Voltalis's official servers.
+This integration communicates directly with the Voltalis API using your credentials. Your credentials are stored in clear text in the `.storage` folder of Home Assistant. This is a limitation of Home Assistant, which does not offer encrypted storage to integrations: protect the access to this folder and to your backups. No data is sent to any third party other than Voltalis's official servers.
 
 ## Supported Devices
 

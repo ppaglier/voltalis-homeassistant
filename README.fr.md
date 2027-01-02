@@ -668,7 +668,7 @@ Si vous souhaitez également supprimer les fichiers d'intégration :
 
 ## Confidentialité des données
 
-Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Home Assistant stocke vos identifiants en clair dans son dossier `.storage`, comme ceux des autres intégrations : protégez l'accès à ce dossier et à vos sauvegardes. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
+Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Vos identifiants sont stockés en clair dans le dossier `.storage` de Home Assistant. C'est une limitation de Home Assistant, qui ne propose pas de stockage chiffré aux intégrations : protégez l'accès à ce dossier et à vos sauvegardes. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
 
 ## Appareils pris en charge
 

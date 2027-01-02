@@ -321,7 +321,7 @@ pytest --cache-clear
 When adding features, ensure:
 
 ### Security
-- ✅ Credentials stored in Home Assistant config entries (in clear text in the `.storage` folder: Home Assistant does not encrypt it)
+- ✅ Credentials stored in Home Assistant config entries (in clear text in the `.storage` folder: a limitation of Home Assistant, which offers no encrypted storage)
 - ✅ Passwords/tokens use `Pydantic.SecretStr` (auto-masked in logs)
 - ✅ All API responses validated with Pydantic (unknown fields are ignored)
 - ✅ No credentials or tokens logged (even with `%s`)
