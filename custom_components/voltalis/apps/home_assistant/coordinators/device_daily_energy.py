@@ -56,22 +56,23 @@ class VoltalisDeviceEnergyDailyCoordinator(BaseVoltalisCoordinator[dict[int, Dev
     @callback
     def __scheduled_update(self, scheduled_at: datetime) -> None:
         """Triggered by time tracker at the scheduled time."""
-        self.__unschedule_retry()
-        self.hass.async_create_task(self.__refresh_or_retry())
-
-    async def __refresh_or_retry(self) -> None:
-        """Refresh the data, and try again later until it succeeds."""
         # Request a refresh (will call _async_update_data)
-        await self.async_request_refresh()
+        self.hass.async_create_task(self.async_request_refresh())
 
-        # The entry may have been unloaded during the request
-        if not self.last_update_success and self.__stop_time_tracking and self.__cancel_retry is None:
+    @callback
+    def _async_refresh_finished(self) -> None:
+        """Plan a retry after any failed refresh, also one requested by Home Assistant or by an entity."""
+        super()._async_refresh_finished()
+
+        self.__unschedule_retry()
+        # Not tracking: the entry is not set up yet, or it was unloaded during the request
+        if not self.last_update_success and self.__stop_time_tracking:
             self.__cancel_retry = async_call_later(self.hass, self.RETRY_DELAY, self.__retry)
 
     @callback
     def __retry(self, _: datetime) -> None:
         self.__cancel_retry = None
-        self.hass.async_create_task(self.__refresh_or_retry())
+        self.hass.async_create_task(self.async_request_refresh())
 
     def __unschedule_retry(self) -> None:
         if self.__cancel_retry:

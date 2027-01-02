@@ -1,16 +1,21 @@
 """E2E tests for the Voltalis integration initialization."""
 
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, Iterable
 from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
+from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
 from custom_components.voltalis.const import CONF_DEFAULT_TEMP, DOMAIN
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
 
 
@@ -203,6 +208,72 @@ async def test_a_password_changed_during_an_outage_starts_reauth(fixture: HomeAs
 
     flows = fixture.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"].get("source") for flow in flows] == [SOURCE_REAUTH]
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_reload", [True, False])
+@pytest.mark.parametrize("is_refused_during_unload", [True, False])
+async def test_a_login_refused_after_the_unload_started_does_not_start_reauth(
+    fixture: HomeAssistantFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    is_reload: bool,
+    is_refused_during_unload: bool,
+) -> None:
+    """Regression: the flow logged in with the stored credentials, then loaded the entry once more."""
+
+    hass = fixture.hass
+    entry = fixture.get_config_entry()
+    module = fixture.get_home_assistant_voltalis_module()
+    login_started = asyncio.Event()
+    login_refused = asyncio.Event()
+
+    async def refuse_login(**_: object) -> None:
+        login_started.set()
+        await login_refused.wait()
+        raise VoltalisAuthenticationException("Invalid username or password")
+
+    # Arrange: a refresh waits for the answer to its login with the old password
+    monkeypatch.setattr(module._voltalis_client, "get_access_token", refuse_login)
+    module._voltalis_client.storage["auth_token"] = None
+    refresh = hass.async_create_task(module.live_power_coordinator.async_refresh())
+    await login_started.wait()
+
+    async def finish_refresh() -> None:
+        login_refused.set()
+        await refresh
+
+    unload_platforms = hass.config_entries.async_unload_platforms
+
+    async def unload_platforms_after_the_refresh(config_entry: ConfigEntry, platforms: Iterable[Platform]) -> bool:
+        if is_refused_during_unload:
+            await finish_refresh()
+        return await unload_platforms(config_entry, platforms)
+
+    monkeypatch.setattr(hass.config_entries, "async_unload_platforms", unload_platforms_after_the_refresh)
+    setup_count = 0
+    setup_entry = VoltalisHomeAssistantModule.async_setup_entry
+
+    async def count_setup(
+        self: VoltalisHomeAssistantModule, *, hass: HomeAssistant, entry: VoltalisConfigEntry
+    ) -> bool:
+        nonlocal setup_count
+        setup_count += 1
+        return await setup_entry(self, hass=hass, entry=entry)
+
+    monkeypatch.setattr(VoltalisHomeAssistantModule, "async_setup_entry", count_setup)
+
+    # Act
+    if is_reload:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    else:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    await finish_refresh()
+    await hass.async_block_till_done(True)
+
+    # Assert
+    assert setup_count == (1 if is_reload else 0)
+    assert entry.state is (ConfigEntryState.LOADED if is_reload else ConfigEntryState.NOT_LOADED)
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
 
 
 # We can't use the module-level because of the hass fixture scope

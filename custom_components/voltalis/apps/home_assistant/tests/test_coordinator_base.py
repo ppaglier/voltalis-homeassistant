@@ -7,6 +7,7 @@ from typing import cast
 from unittest.mock import Mock
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed, UpdateFailedUnreachable
 
@@ -41,7 +42,7 @@ class FakeVoltalisCoordinator(BaseVoltalisCoordinator[str]):
 def coordinator(hass: HomeAssistant) -> FakeVoltalisCoordinator:
     """Coordinator wired to a minimal config entry."""
 
-    config_entry = SimpleNamespace(async_start_reauth=Mock())
+    config_entry = SimpleNamespace(async_start_reauth=Mock(), state=ConfigEntryState.LOADED)
     module = SimpleNamespace(hass=hass, logger=LOGGER, entry=config_entry)
     entry = SimpleNamespace(runtime_data=SimpleNamespace(voltalis_home_assistant_module=module))
     return FakeVoltalisCoordinator(cast(VoltalisConfigEntry, entry))

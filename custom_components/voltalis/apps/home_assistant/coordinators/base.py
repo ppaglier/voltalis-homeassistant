@@ -2,6 +2,7 @@ from abc import abstractmethod
 from datetime import timedelta
 from typing import TypeVar
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -46,8 +47,20 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         self.__retry_interval = retry_interval
         self._was_unavailable = False  # Track previous availability state for one-shot logging
 
+    def __can_start_reauth(self) -> bool:
+        """
+        Tell whether the credentials that were refused are still in use.
+        A login can be refused during the unload, or even once the entry is loaded again with new credentials:
+        the reauth flow would then reload the entry for nothing.
+        """
+
+        return not self._shutdown_requested and self._voltalis_module.entry.state in (
+            ConfigEntryState.SETUP_IN_PROGRESS,
+            ConfigEntryState.LOADED,
+        )
+
     def _handle_update_error(self, err: Exception) -> UpdateFailed:
-        if isinstance(err, VoltalisAuthenticationException):
+        if isinstance(err, VoltalisAuthenticationException) and self.__can_start_reauth():
             # Also during an outage that started with another error. Home Assistant keeps a single flow, even if every
             # coordinator gets the error
             self._voltalis_module.entry.async_start_reauth(self.hass)
