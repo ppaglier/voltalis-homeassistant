@@ -45,7 +45,8 @@ Consequences:
 
 - **At setup**, in a background task, so the setup never waits for it. When a series has no statistic yet, the update imports a year of history (365 API calls, one after the other) and shows a persistent notification until it ends. There is no flag to set: a new site ID, a new device, or statistics deleted by the user, start a new import. A series that still has no row after an import (no data at Voltalis) does not start another one until the next restart. An import that fails runs again at the next update.
 - **Every hour**, after the daily-energy coordinator refreshes at HH:05. If an update is still running (for example the history import), the refresh is skipped: the next update appends what it missed.
-- A failed update is logged and does not stop the next ones. Unload cancels a running update.
+- **After each refresh of the energy contract**, in the same way. Listening to it also keeps the contract up to date when all its sensors are disabled.
+- A failed update is logged (at info level when Voltalis cannot be reached) and does not stop the next ones. Unload cancels a running update.
 
 Nothing is published when the Recorder is not loaded or when there is no energy contract.
 

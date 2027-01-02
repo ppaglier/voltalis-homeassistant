@@ -71,7 +71,7 @@ The code combines several known patterns. Each one is applied only as far as it 
 
 **CQRS** is used in a light form. A handler either reads (`Get…Handler`) or writes (`Set…Handler`, `TurnOff…Handler`,
 `DisableManualModeHandler`), never both. Most handlers that need input receive a `Query` or a `Command`;
-`SetProgramHandler` and `GetDevicesDailyEnergyHandler` take plain parameters instead. Both sides share the same models
+`SetProgramHandler`, `GetDevicesDailyEnergyHandler` and `StopModulationHandler` take plain parameters instead. Both sides share the same models
 and the same `VoltalisProvider`.
 
 Three other choices complete the picture:
@@ -94,7 +94,7 @@ Three other choices complete the picture:
   reads Home Assistant's time zone at every call, because the one of the system can differ (a container is often in
   UTC). Add a duration in UTC and convert the result with `to_local()`, so that it stays right when the clocks change.
 
-Every model has a builder (`DeviceBuilder().with_id(1).build()`) that tests use to create data.
+Every model has a builder, except the small `LivePower` and `EnergyRecord` (`DeviceBuilder().with_id(1).build()`) that tests use to create data.
 
 **Application.** One handler per use case, with a `handle(...)` method. Handlers come in three kinds:
 
@@ -110,10 +110,10 @@ Every device action ends up as an update of the device's Voltalis *manual settin
   - login on the site of the config entry; with no `site_id` (entries created before multi-site support), reads the default site from `/api/account/me`;
   - `get_sites()` lists the account sites for the config flow;
   - adds the Bearer token to every request and fills in the `{site_id}` route placeholder;
-  - on a 401, logs in again and retries **once**. Requests refused at the same time share one login, and its refusal;
+  - on a 401, logs in again and retries **once**. Requests refused at the same time share one login, and its failure. Refused credentials are not sent again for `REFUSED_LOGIN_DELAY` (15 minutes), so that a wrong password does not lock the account;
   - gives up after `REQUEST_TIMEOUT` (60 seconds). An answer that is not valid JSON, or a login without token, is an `HttpClientException` like the network errors.
 - `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
-  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid;
+  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid, or if it is the list of contracts: without the current one, the site would look like a site without contract;
   - converts the DTOs into domain models;
   - turns HTTP and validation errors into `Voltalis*Exception`.
 - Endpoints are listed in [voltalis-api.md](voltalis-api.md).
@@ -156,7 +156,7 @@ They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and r
 
 The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the connection is lost (network error, timeout or HTTP error), instead of staying unavailable until the next slot. The energy contract and the daily energy are requested again every 5 minutes until they succeed, whatever requested the failed refresh, because their next update is far away. None of them is requested when polling is disabled in the system options of the entry.
 
-`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials, also when the outage started with another error. A login refused once the unload has started is ignored: its credentials are no longer in use, and the flow would reload the entry. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each kind of error is logged only once per outage. A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
+`BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow (only one, whatever the number of coordinators): this is the case when an expired session cannot be renewed with the stored credentials, also when the outage started with another error. A login refused once the unload has started is ignored: its credentials are no longer in use, and the flow would reload the entry. An entity that overrides `_handle_coordinator_update` must always end with the parent method: it writes the state, also when only the availability changed. Each kind of error is logged only once per outage. During the setup, it is the reason of the `ConfigEntryNotReady`, which Home Assistant logs once. A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
 
 ### Entities
 
@@ -168,7 +168,7 @@ The last two follow the clock (`async_track_time_change`) rather than an interva
 
 An entity's translation key also serves as the end of its unique ID: `{site_id}_[{device_id}_]{translation_key}`.
 
-Entities read from their coordinator and write through a handler. Every action runs inside `VoltalisBaseEntity._async_voltalis_action`: it turns the library exceptions into a translated `HomeAssistantError`, then asks the coordinator to refresh, also after a failure. The energy contract entities follow the current contract of the site, whose id changes when it is replaced. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`): do not use `update_before_add`, which would request the same data again for each entity. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
+Entities read from their coordinator and write through a handler. Every action runs inside `VoltalisBaseEntity._async_voltalis_action`: it turns the library exceptions into a translated `HomeAssistantError`, then refreshes the coordinator at once, also after a failure: the next action is built from its data. `async_request_refresh` is not enough, as it can wait 10 seconds. An action whose result must be kept even when its caller is cancelled (an automation that restarts) runs in `async_run_to_completion`. Voltalis does not know the away mode of a water heater: the entity restores it with `RestoreEntity`. The energy contract entities follow the current contract of the site, whose id changes when it is replaced. The first state comes from the data that the coordinator already has when the entity is added (`VoltalisBaseEntity.async_added_to_hass`): do not use `update_before_add`, which would request the same data again for each entity. `climate.py` also registers the `set_manual_mode`, `disable_manual_mode` and `set_quick_boost` services.
 
 ### Load shedding stop
 
@@ -198,6 +198,6 @@ Entity IDs and user customisations are kept.
 ## Why it is built this way
 
 - **Separate library.** The Voltalis rules are the complicated part: mapping modes and programming to Home Assistant presets, building manual settings, peak and off-peak tariffs. In the library they get fast unit tests, and the undocumented API stays behind a single interface.
-- **One coordinator per data type.** Data refreshes at the rate it actually changes, and a failing endpoint only affects its own entities.
+- **One coordinator per data type.** Data refreshes at the rate it actually changes, and a failing endpoint only affects its own entities once the entry is set up. During the setup, all of them must answer.
 - **External statistics for energy.** Voltalis reports consumption per hour, after the fact. See [energy-statistics.md](energy-statistics.md).
 - **IDs prefixed with the site.** Two accounts or sites can no longer collide.

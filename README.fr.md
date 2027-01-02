@@ -51,7 +51,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 
 ### Contrôle du climat (pour les appareils de chauffage)
 - Contrôle complet du thermostat avec modes HVAC (Arrêt, Chauffage, Automatique)
-- Modes préset (Confort, Économie, Protection antigel, Température)
+- Modes préset (Confort, Éco, Absence/Hors-gel, Aucun)
 - Contrôle de la température cible
 - Modes de programmation automatique et manuel
 - Actions de service avancées pour accélération rapide et mode manuel temporisé
@@ -65,7 +65,7 @@ Cette intégration fournit un contrôle et une surveillance complets de vos appa
 ### Contrôles
 - **Sélecteur de préset d'appareil** : Changez rapidement le mode d'un appareil individuel (Automatique, Confort, Économie, Protection antigel, Température, Activé, Arrêt)
 - **Sélecteur de programme** : Sélectionnez des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost)
-- **Interrupteur d'appareil** : Activez les appareils (en mode Confort) ou désactivez-les
+- **Interrupteur d'appareil** : Activez ou désactivez les appareils
 - **Suspension du délestage** : Arrêtez un délestage Voltalis pour 6 heures, au maximum une fois toutes les 12 heures
 
 ## Installation
@@ -244,7 +244,8 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
     - `Away` : Le chauffe-eau est éteint pendant une absence. Quitter le mode absence rétablit le mode de fonctionnement précédent.
   - **Fonctionnalités** :
     - Activer/désactiver
-    - Changer le mode de fonctionnement (y compris l'absence)
+    - Changer le mode de fonctionnement
+    - Activer ou désactiver le mode absence (`water_heater.set_away_mode`). Il est conservé après un redémarrage de Home Assistant
   - **Fréquence de mise à jour** : Chaque 1 minute
 </details>
 
@@ -254,7 +255,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_energie_journaliere` (ex: `sensor.chambre_energie_journaliere`)
+  - **ID d'entité** : `sensor.<device_name>_daily_energy` (ex: `sensor.chambre_daily_energy`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -265,7 +266,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_pleines` (ex: `sensor.chambre_energie_journaliere_heures_pleines`)
+  - **ID d'entité** : `sensor.<device_name>_daily_energy_peak` (ex: `sensor.chambre_daily_energy_peak`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -276,7 +277,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_creuses` (ex: `sensor.chambre_energie_journaliere_heures_creuses`)
+  - **ID d'entité** : `sensor.<device_name>_daily_energy_off_peak` (ex: `sensor.chambre_daily_energy_off_peak`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -290,7 +291,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **ID d'entité** : `sensor.<device_name>_etat_de_sante` (ex: `sensor.chambre_etat_de_sante`)
   - **Type** : Capteur Enum de diagnostic
   - **Classe de périphérique** : Enum
-  - **États** : `Connecté`, `Déconnecté`, `Test en cours`
+  - **États** : `Connecté`, `Déconnecté`, `Test en cours`, `Aucune consommation détectée`, `Erreur de communication`
   - **Description** : Indique l'état de santé de l'appareil
   - **Disponibilité** : Créé lorsque les données de santé sont disponibles
   - **Fréquence de mise à jour** : Chaque 1 minute
@@ -379,7 +380,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 
 ### Capteurs du contrat énergétique
 
-L'intégration fournit également des capteurs liés à votre contrat d'énergie :
+L'intégration fournit également des capteurs liés à votre contrat d'énergie. `<contract_name>` est le nom du contrat, suivi de sa puissance et de son type :
 
 <details>
   <summary>Capteur de puissance souscrite</summary>
@@ -481,7 +482,7 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **ID d'entité** : `select.voltalis_programme` (`select.voltalis_<id du site>_programme` si votre compte gère plusieurs sites)
   - **Type** : Sélection
   - **Description** : Permet de sélectionner des programmes globaux qui s'appliquent à tous les appareils (Aucun programme, Vacances, Absence courte, Boost, ou autres programmes créés dans l'application Voltalis)
-  - **Icône** : `mdi:playlist-edit`
+  - **Icône** : `mdi:calendar-clock`
   - **Fréquence de mise à jour** : Se met à jour lors des changements de programme
   - **Noms identiques** : si plusieurs programmes ont le même nom, les derniers créés sont suivis de leur numéro, par exemple `Nuit (#42)`
   - **Remarque** : Un seul programme global peut être actif à la fois. La sélection d'un programme peut remplacer les paramètres individuels des appareils.
@@ -496,9 +497,8 @@ L'intégration fournit également des capteurs liés à votre contrat d'énergie
   - **Type** : Interrupteur
   - **Description** : Contrôle simple marche/arrêt pour l'appareil
   - **Fonctionnalités** :
-    - **Activer** : Active l'appareil en mode manuel avec le mode Confort pour un chauffage immédiat
+    - **Activer** : Active l'appareil en mode manuel avec le mode Marche si l'appareil le propose, sinon avec le mode Confort
     - **Désactiver** : Désactive l'appareil en mode manuel tout en conservant les paramètres de mode actuels
-    - Fournit un contrôle rapide du chauffage - l'activation utilise toujours le mode Confort pour un chauffage maximal
   - **Cas d'utilisation** :
     - Contrôle rapide marche/arrêt dans les automatisations
     - Gestion simple de l'alimentation des appareils
@@ -617,7 +617,7 @@ Si vous souhaitez également supprimer les fichiers d'intégration :
 
 ## Confidentialité des données
 
-Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Vos identifiants sont stockés de manière sécurisée dans le stockage chiffré de Home Assistant. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
+Cette intégration communique directement avec l'API Voltalis en utilisant vos identifiants. Home Assistant stocke vos identifiants en clair dans son dossier `.storage`, comme ceux des autres intégrations : protégez l'accès à ce dossier et à vos sauvegardes. Aucune donnée n'est envoyée à des tiers autres que les serveurs officiels de Voltalis.
 
 ## Appareils pris en charge
 

@@ -55,7 +55,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 
 ### Climate Control (for heating devices)
 - Full thermostat control with HVAC modes (Off, Heat, Auto)
-- Preset modes (Comfort, Eco, Frost Protection, Temperature)
+- Preset modes (Comfort, Eco, Away/Frost Protection, None)
 - Target temperature control
 - Automatic and manual programming modes
 - Advanced service actions for quick boost and timed manual mode
@@ -69,7 +69,7 @@ This integration provides comprehensive control and monitoring of your Voltalis 
 ### Controls
 - **Device Preset Selector**: Quickly change individual device mode (Auto, Comfort, Eco, Frost Protection, Temperature, On, Off)
 - **Program Selector**: Select global programs that apply to all devices (No Program, Long Leave, Short Leave, Boost)
-- **Device Switch**: Turn devices on (in Comfort mode) or off
+- **Device Switch**: Turn devices on or off
 - **Load Shedding Pause**: Stop a Voltalis load shedding for 6 hours, at most once every 12 hours
 
 ## Installation
@@ -248,7 +248,8 @@ The integration creates different entities depending on the device type and capa
     - `Away`: The water heater is turned off for an absence. Leaving the away mode restores the previous operation mode.
   - **Features**:
     - Turn on/off
-    - Change operation mode (including away)
+    - Change operation mode
+    - Turn the away mode on or off (`water_heater.set_away_mode`). It is kept after a restart of Home Assistant
   - **Update Frequency**: Every 1 minute
 </details>
 
@@ -294,7 +295,7 @@ The integration creates different entities depending on the device type and capa
   - **Entity ID**: `sensor.<device_name>_health_status` (e.g: `sensor.bedroom_health_status`)
   - **Type**: Diagnostic enum sensor
   - **Device Class**: Enum
-  - **States**: `Connected`, `Disconnected`, `Test in progress`
+  - **States**: `Connected`, `Disconnected`, `Test in progress`, `No consumption detected`, `Communication error`
   - **Description**: Indicates the device health status
   - **Availability**: Created when health data is available
   - **Update Frequency**: Every 1 minute
@@ -339,7 +340,6 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
   - **Device Class**: Power
   - **State Class**: Measurement
   - **Description**: Shows the near real-time total power consumption across all your Voltalis devices
-  - **Icon**: `mdi:flash`
   - **Update Frequency**: Every 10 minutes (at :00, :10, :20, :30, :40, :50 of each hour)
   - **Note**: This sensor aggregates the live consumption of all devices managed by Voltalis
 </details>
@@ -387,7 +387,7 @@ The site-wide sensors belong to the **Voltalis** device. If your Voltalis accoun
 
 ### Energy Contract Sensors
 
-The integration also provides sensors related to your energy contract:
+The integration also provides sensors related to your energy contract. `<contract_name>` is the name of the contract, followed by its power and its type (e.g: `sensor.contract_1_3_kva_peak_off_peak_subscribed_power`):
 
 <details>
   <summary>Subscribed Power Sensor</summary>
@@ -491,7 +491,7 @@ The integration also provides sensors related to your energy contract:
   - **Entity ID**: `select.voltalis_program` (`select.voltalis_<site_id>_program` if your account manages several sites)
   - **Type**: Select
   - **Description**: Allows you to select global programs that apply to all devices (No program, Vacation, Short absence, Boost, or other programs created in the Voltalis application)
-  - **Icon**: `mdi:playlist-edit`
+  - **Icon**: `mdi:calendar-clock`
   - **Update Frequency**: Updates when program changes
   - **Same names**: if several programs have the same name, the ones created last are followed by their number, for example `Night (#42)`
   - **Note**: Only one global program can be active at a time. Selecting a program may override individual device settings.
@@ -506,9 +506,8 @@ The integration also provides sensors related to your energy contract:
   - **Type**: Switch
   - **Description**: Simple on/off control for the device
   - **Features**:
-    - **Turn On**: Activates the device in manual mode with Comfort mode for immediate heating
+    - **Turn On**: Activates the device in manual mode with the On mode if the device has it, otherwise with the Comfort mode
     - **Turn Off**: Deactivates the device in manual mode while maintaining the current mode settings
-    - Provides quick heating control - turning on always uses Comfort mode for maximum heat
   - **Use Cases**:
     - Quick on/off control in automations
     - Simple device power management
@@ -627,7 +626,7 @@ If you also want to remove the integration files:
 
 ## Data Privacy
 
-This integration communicates directly with the Voltalis API using your credentials. Your credentials are stored securely in Home Assistant's encrypted storage. No data is sent to any third party other than Voltalis's official servers.
+This integration communicates directly with the Voltalis API using your credentials. Home Assistant stores your credentials in clear text in its `.storage` folder, like those of the other integrations: protect the access to this folder and to your backups. No data is sent to any third party other than Voltalis's official servers.
 
 ## Supported Devices
 

@@ -313,9 +313,9 @@ pytest --cache-clear
 When adding features, ensure:
 
 ### Security
-- ✅ Credentials stored in Home Assistant config entries (encrypted at rest)
+- ✅ Credentials stored in Home Assistant config entries (in clear text in the `.storage` folder: Home Assistant does not encrypt it)
 - ✅ Passwords/tokens use `Pydantic.SecretStr` (auto-masked in logs)
-- ✅ All API responses validated with Pydantic (reject unexpected fields)
+- ✅ All API responses validated with Pydantic (unknown fields are ignored)
 - ✅ No credentials or tokens logged (even with `%s`)
 - ✅ HTTPS enforced for all API calls
 
@@ -323,7 +323,7 @@ When adding features, ensure:
 - ✅ Coordinators use `_was_unavailable` flag to prevent log spam
 - ✅ Errors logged with appropriate levels (not all INFO)
 - ✅ User-facing errors are actionable (not internal details)
-- ✅ No full payload logging (only status codes or error messages)
+- ✅ No full payload logging (only status codes or error messages), except the temporary load shedding capture, at debug level and on request
 
 ### Error Handling
 - ✅ Use Voltalis exceptions (VoltalisAuthenticationException, VoltalisConnectionException, etc.)
