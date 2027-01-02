@@ -91,7 +91,8 @@ Three other choices complete the picture:
 - `VoltalisProvider`: all Voltalis data access;
 - `HttpClient`;
 - `DateProvider`: without a time zone, `get_now()` returns the naive local time that Voltalis uses. `DateProviderReal`
-  receives Home Assistant's time zone, because the one of the system can differ (a container is often in UTC).
+  reads Home Assistant's time zone at every call, because the one of the system can differ (a container is often in
+  UTC). Add a duration in UTC and convert the result with `to_local()`, so that it stays right when the clocks change.
 
 Every model has a builder (`DeviceBuilder().with_id(1).build()`) that tests use to create data.
 
@@ -150,7 +151,7 @@ They all extend `BaseVoltalisCoordinator`. Each one calls a single handler and r
 | live power | at HH:00, :10, :20, :30, :40, :50 |
 | daily energy | at HH:05, once the previous hour is complete |
 
-The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes.
+The last two follow the clock (`async_track_time_change`) rather than an interval. New hourly data is then fetched as soon as it exists. Always pass `second=0`: without it, Home Assistant calls the coordinator at every second of the matching minutes. The live power is requested once more 30 seconds after the first failure of an outage, instead of staying unavailable until the next slot.
 
 `BaseVoltalisCoordinator` turns any error into `UpdateFailed`, which makes the entities unavailable. An authentication error also starts the re-authentication flow. Each outage is logged only once (`_was_unavailable`). A connection error raises `UpdateFailedUnreachable` and is logged at info level, as the quality scale rule `log-when-unavailable` asks; other errors are logged at error level. The program coordinator also warns once when several programs are enabled, until they change.
 

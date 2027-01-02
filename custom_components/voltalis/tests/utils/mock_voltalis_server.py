@@ -284,7 +284,9 @@ class MockVoltalisServer:
             ),
         )
 
-    def given_live_power(self, consumption: LivePower) -> None:
+    def given_live_power(self, consumption: LivePower, *, status_code: int = 200) -> None:
+        """Set the live power, or make its requests fail with another status code."""
+
         self.__voltalis_provider.set_live_power(consumption)
 
         async def request_handler(body: Any, config: dict) -> MockHttpServer.StubResponse:
@@ -298,7 +300,7 @@ class MockVoltalisServer:
             )
 
             return MockHttpServer.StubResponse(
-                status_code=200,
+                status_code=status_code,
                 data=voltalis_live_power,
             )
 

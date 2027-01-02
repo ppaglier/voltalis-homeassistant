@@ -23,7 +23,7 @@ def test_get_now(fixture: "DateProviderFixture") -> None:
 
     # Assert
     assert type(result) is type(now)
-    assert (now - result).total_seconds() < 1
+    assert abs((now - result).total_seconds()) <= 1
 
 
 @pytest.mark.integration
@@ -60,7 +60,7 @@ def test_get_now_with_timezone(fixture: "DateProviderFixture") -> None:
     # Assert
     expected_result = now.astimezone(UTC)
     assert type(result) is type(expected_result)
-    assert (expected_result - result).total_seconds() < 1
+    assert abs((expected_result - result).total_seconds()) <= 1
 
 
 @pytest.mark.integration
@@ -83,6 +83,21 @@ def test_get_now_in_the_local_time_zone(fixture: "DateProviderFixture") -> None:
     # Assert
     assert result.tzinfo is None
     assert abs((now - result).total_seconds()) <= 1
+
+
+@pytest.mark.integration
+def test_to_local(fixture: "DateProviderFixture") -> None:
+    """Test to local returns the naive time of the local time zone."""
+
+    # Arrange
+    fixture.given_time_zone(timezone(timedelta(hours=14)))
+
+    # Act
+    result = fixture.provider.to_local(datetime(2021, 1, 1, 12, 0, tzinfo=UTC))
+
+    # Assert
+    assert result.tzinfo is None
+    assert result == datetime(2021, 1, 2, 2, 0)
 
 
 class DateProviderFixture(BaseFixture):
@@ -108,6 +123,7 @@ class DateProviderFixture(BaseFixture):
     def before_each(self) -> None:
         if isinstance(self.provider, DateProviderStub):
             self.provider.now = DateProviderStub.DEFAULT_NOW
+            self.provider.time_zone = None
 
         if isinstance(self.provider, DateProviderReal):
             self.provider = self.__get_provider(provider_type=self.provider_type)
@@ -123,7 +139,7 @@ class DateProviderFixture(BaseFixture):
         if provider_type == DateProviderReal:
             system_time_zone = datetime.now().astimezone().tzinfo
             assert system_time_zone is not None
-            return DateProviderReal(time_zone=system_time_zone)
+            return DateProviderReal(get_time_zone=lambda: system_time_zone)
 
         raise ValueError("Unknown provider type")
 
@@ -144,10 +160,11 @@ class DateProviderFixture(BaseFixture):
     def given_time_zone(self, time_zone: tzinfo) -> None:
         """Set the local time zone of the provider."""
         if isinstance(self.provider, DateProviderStub):
+            self.provider.time_zone = time_zone
             return
 
         if isinstance(self.provider, DateProviderReal):
-            self.provider = DateProviderReal(time_zone=time_zone)
+            self.provider = DateProviderReal(get_time_zone=lambda: time_zone)
             return
 
         raise ValueError("Unknown provider type")

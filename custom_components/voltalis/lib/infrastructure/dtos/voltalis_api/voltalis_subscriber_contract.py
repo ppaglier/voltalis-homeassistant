@@ -15,6 +15,12 @@ class VoltalisTimeRange(CustomModel):
     from_time: Annotated[time, Field(alias="from")]
     to_time: Annotated[time, Field(alias="to")]
 
+    def to_range(self) -> RangeModel[time]:
+        """Convert to domain model, whose end is excluded: 23:59 means the end of the day, last minute included."""
+
+        end = time.max if self.to_time >= time(23, 59) else self.to_time
+        return RangeModel(start=self.from_time, end=end)
+
 
 class VoltalisSubscriberContractDto(CustomModel):
     """Class to represent a Voltalis subscriber contract DTO"""
@@ -92,10 +98,6 @@ class VoltalisSubscriberContractDto(CustomModel):
                 kwh_peak=self.kwh_peak_hour_price,
                 kwh_off_peak=self.kwh_off_peak_hour_price,
             ),
-            peak_hours=[
-                RangeModel(start=time_range.from_time, end=time_range.to_time) for time_range in self.peak_hours
-            ],
-            off_peak_hours=[
-                RangeModel(start=time_range.from_time, end=time_range.to_time) for time_range in self.off_peak_hours
-            ],
+            peak_hours=[time_range.to_range() for time_range in self.peak_hours],
+            off_peak_hours=[time_range.to_range() for time_range in self.off_peak_hours],
         )

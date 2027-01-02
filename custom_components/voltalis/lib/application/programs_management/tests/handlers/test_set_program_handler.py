@@ -25,7 +25,7 @@ async def test_set_program_disables_old_and_enables_new(
     fixture.given_programs([old_program, new_program])
 
     # When
-    await fixture.set_program_handler.handle(new_program=new_program, old_program=old_program)
+    await fixture.set_program_handler.handle(new_program=new_program, enabled_programs=[old_program])
 
     # Then
     fixture.then_programs_should_be(
@@ -45,7 +45,7 @@ async def test_set_program_disables_old_and_enables_new(
 async def test_set_program_allows_new_only(
     fixture: ProgramsManagementFixture,
 ) -> None:
-    """Test set program handler enables new program when old is None."""
+    """Test set program handler enables new program when no program is enabled."""
 
     # Given
     new_program = (
@@ -54,12 +54,50 @@ async def test_set_program_allows_new_only(
     fixture.given_programs([new_program])
 
     # When
-    await fixture.set_program_handler.handle(new_program=new_program, old_program=None)
+    await fixture.set_program_handler.handle(new_program=new_program, enabled_programs=[])
 
     # Then
     fixture.then_programs_should_be(
         {
             2: ProgramBuilder().with_id(2).with_type(ProgramTypeEnum.USER).with_name("User").with_enabled(True).build(),
+        }
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "new_program_id,expected_enabled_ids",
+    [
+        (3, [3]),
+        (1, [1]),  # Already enabled, with another one
+        (None, []),
+    ],
+)
+async def test_set_program_disables_every_other_program(
+    fixture: ProgramsManagementFixture,
+    new_program_id: int | None,
+    expected_enabled_ids: list[int],
+) -> None:
+    """Test set program handler leaves no other program enabled, even when several were."""
+
+    # Given
+    programs = {
+        program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id in [1, 2]).build()
+        for program_id in [1, 2, 3]
+    }
+    fixture.given_programs(list(programs.values()))
+
+    # When
+    await fixture.set_program_handler.handle(
+        new_program=programs[new_program_id] if new_program_id else None,
+        enabled_programs=[programs[1], programs[2]],
+    )
+
+    # Then
+    fixture.then_programs_should_be(
+        {
+            program_id: ProgramBuilder().with_id(program_id).with_enabled(program_id in expected_enabled_ids).build()
+            for program_id in [1, 2, 3]
         }
     )
 

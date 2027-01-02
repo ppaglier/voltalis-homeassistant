@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, tzinfo
 
 from custom_components.voltalis.const import (
     DEFAULT_AWAY_TEMP,
@@ -168,6 +168,11 @@ class DeviceManagementFixture(BaseFixture):
         """Set the current date and time."""
 
         self.date_provider.now = now
+
+    def given_time_zone(self, time_zone: tzinfo) -> None:
+        """Set the local time zone."""
+
+        self.date_provider.time_zone = time_zone
 
     def given_devices(self, devices: list[Device]) -> None:
         """Set the devices to be returned by the provider."""

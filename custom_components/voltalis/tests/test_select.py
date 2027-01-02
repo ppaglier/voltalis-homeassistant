@@ -250,6 +250,30 @@ async def test_select_program_warns_once_when_several_programs_are_enabled(
     assert get_warning_count() == 2
 
 
+@pytest.mark.e2e
+@pytest.mark.parametrize("option", ["Evening Program", "Morning Program", "internal_program-none"])
+async def test_select_program_disables_every_other_program(fixture: HomeAssistantFixture, option: str) -> None:
+    """Regression: with several enabled programs, only the displayed one was disabled."""
+
+    entity_id = "select.voltalis_program"
+    coordinator = fixture.get_home_assistant_voltalis_module().programs_coordinator
+    fixture.voltalis_server.given_programs(
+        [
+            ProgramBuilder().with_id(1).with_name("Morning Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(2).with_name("Noon Program").with_enabled(True).build(),
+            ProgramBuilder().with_id(3).with_name("Evening Program").with_enabled(False).build(),
+        ]
+    )
+    await fixture.async_refresh_coordinator(coordinator)
+
+    await fixture.async_call_service(SELECT_DOMAIN, SERVICE_SELECT_OPTION, entity_id, {ATTR_OPTION: option})
+    await fixture.async_refresh_coordinator(coordinator)
+
+    assert fixture.get_entity_state(entity_id).state == option
+    enabled_names = [program.name for program in coordinator.data.values() if program.enabled]
+    assert enabled_names == ([] if option == "internal_program-none" else [option])
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

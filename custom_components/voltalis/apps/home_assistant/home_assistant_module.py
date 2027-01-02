@@ -113,7 +113,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         super().__init__(
             # Providers
             # Home Assistant's time zone: the system one can differ (UTC in a container without TZ)
-            date_provider=DateProviderReal(time_zone=dt_util.get_default_time_zone()),
+            date_provider=DateProviderReal(get_time_zone=dt_util.get_default_time_zone),
             logger=logger,
             voltalis_provider=VoltalisProviderVoltalisApi(http_client=self._voltalis_client, logger=logger),
             config=VoltalisModuleConfig(

@@ -54,13 +54,6 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
 
         return self.__programs.get(name, None)
 
-    @property
-    def _current_program(self) -> Program | None:
-        """Get the currently selected program."""
-        if self.current_option is None:
-            return None
-        return self._get_program_by_name(self.current_option)
-
     @cached_property
     def options(self) -> list[str]:
         """Return the list of available program options."""
@@ -81,15 +74,10 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
     async def async_select_option(self, option: str) -> None:
         """Change the selected program mode."""
 
-        old_program = self._current_program
         new_program = self._get_program_by_name(option)
-
-        if old_program and new_program and old_program.id == new_program.id:
-            return
-
         await self._voltalis_module.set_program_handler.handle(
             new_program=new_program,
-            old_program=old_program,
+            enabled_programs=[program for program in self.coordinator.data.values() if program.enabled],
         )
 
         self._attr_current_option = new_program.name if new_program else self.__none_program_option

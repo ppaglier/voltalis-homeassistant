@@ -1,8 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
 
 from custom_components.voltalis.apps.home_assistant.coordinators.base import BaseVoltalisCoordinator
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
@@ -11,6 +12,9 @@ from custom_components.voltalis.lib.domain.energy_contracts.live_power import Li
 
 class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]):
     """Coordinator to manage real-time power data for a Voltalis."""
+
+    # Delay before the only retry of a slot, when the Voltalis API becomes unreachable
+    RETRY_DELAY = timedelta(seconds=30)
 
     def __init__(
         self,
@@ -23,6 +27,7 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
             entry=entry,
         )
         self.__stop_time_tracking: Callable[[], None] | None = None
+        self.__cancel_retry: Callable[[], None] | None = None
 
     def start_time_tracking(self) -> None:
         """Start tracking time to trigger updates at specific minutes."""
@@ -40,6 +45,10 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
 
     def stop_time_tracking(self) -> None:
         """Stop the time tracking."""
+        if self.__cancel_retry:
+            self.__cancel_retry()
+            self.__cancel_retry = None
+
         if not self.__stop_time_tracking:
             return
 
@@ -49,7 +58,22 @@ class VoltalisLivePowerCoordinator(BaseVoltalisCoordinator[dict[int, LivePower]]
     @callback
     def __scheduled_update(self, scheduled_at: datetime) -> None:
         """Triggered by time tracker at the scheduled time."""
+        self.hass.async_create_task(self.__refresh_or_retry())
+
+    async def __refresh_or_retry(self) -> None:
+        """Refresh the data, and plan one retry instead of staying unavailable until the next slot."""
         # Request a refresh (will call _async_update_data)
+        await self.async_request_refresh()
+
+        # Only the first failure of an outage is an UpdateFailedUnreachable: a long outage is not retried at every slot
+        has_lost_connection = not self.last_update_success and isinstance(self.last_exception, UpdateFailedUnreachable)
+        # The entry may have been unloaded during the request
+        if has_lost_connection and self.__stop_time_tracking and self.__cancel_retry is None:
+            self.__cancel_retry = async_call_later(self.hass, self.RETRY_DELAY, self.__retry)
+
+    @callback
+    def __retry(self, _: datetime) -> None:
+        self.__cancel_retry = None
         self.hass.async_create_task(self.async_request_refresh())
 
     async def _get_data(self) -> dict[int, LivePower]:
