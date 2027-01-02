@@ -186,7 +186,7 @@ class VoltalisDeviceCoordinator(BaseVoltalisCoordinator[dict[int, DeviceDto]]):
 **Key features**:
 - Map `Voltalis*Exception` to `UpdateFailed` (entities become unavailable)
 - Start the reauth flow on `VoltalisAuthenticationException`
-- Log errors once per outage (`_was_unavailable`)
+- Log only what Home Assistant does not: another kind of error during an outage, and unexpected errors
 - Notify all subscribed entities
 
 The HTTP client itself re-logs in and retries **once** on a 401. There is no exponential backoff
@@ -328,7 +328,7 @@ When adding features, ensure:
 - ✅ HTTPS enforced for all API calls
 
 ### Observability
-- ✅ Coordinators use `_was_unavailable` flag to prevent log spam
+- ✅ An outage and its end are logged once, by Home Assistant
 - ✅ Errors logged with appropriate levels (not all INFO)
 - ✅ User-facing errors are actionable (not internal details)
 - ✅ No full payload logging (only status codes or error messages), except the temporary load shedding capture, at debug level and on request

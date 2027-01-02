@@ -781,8 +781,8 @@ data:
 These service actions are particularly useful for creating automations:
 
 ```yaml
-# Boost heating when arriving home
 automation:
+  # Boost heating when arriving home
   - alias: "Boost heating on arrival"
     trigger:
       - platform: zone
@@ -796,8 +796,7 @@ automation:
         data:
           duration_hours: 2
 
-# Set eco mode at night
-automation:
+  # Set eco mode at night
   - alias: "Night eco mode"
     trigger:
       - platform: time
@@ -810,8 +809,7 @@ automation:
           preset_mode: eco
           duration_hours: 8
 
-# Return to auto mode in the morning
-automation:
+  # Return to auto mode in the morning
   - alias: "Morning auto mode"
     trigger:
       - platform: time
@@ -821,12 +819,11 @@ automation:
         target:
           entity_id: climate.bedroom_heater
 
-# Save energy during peak hours
-automation:
+  # Save energy during peak hours
   - alias: "Eco during peak hours"
     trigger:
       - platform: state
-        entity_id: sensor.my_contract_current_tariff
+        entity_id: sensor.my_contract_6_kva_peak_off_peak_current_tariff
         to: "peak"
     action:
       - service: voltalis.set_manual_mode
@@ -834,10 +831,18 @@ automation:
           entity_id: climate.living_room_heater
         data:
           preset_mode: eco
-          duration_hours: 2
 
-# Select the "Long Leave" program when the alarm is armed for the holidays
-automation:
+  - alias: "Back to the planning during off-peak hours"
+    trigger:
+      - platform: state
+        entity_id: sensor.my_contract_6_kva_peak_off_peak_current_tariff
+        to: "off-peak"
+    action:
+      - service: voltalis.disable_manual_mode
+        target:
+          entity_id: climate.living_room_heater
+
+  # Select the "Long Leave" program when the alarm is armed for the holidays
   - alias: "Voltalis on holiday"
     trigger:
       - platform: state
@@ -850,8 +855,7 @@ automation:
         data:
           option: "quicksettings-longleave"
 
-# Be warned when a device is disconnected
-automation:
+  # Be warned when a device is disconnected
   - alias: "Voltalis device disconnected"
     trigger:
       - platform: state

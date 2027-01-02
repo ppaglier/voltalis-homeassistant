@@ -269,7 +269,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Fréquence de mise à jour** : Chaque 1 heure
 </details>
 
@@ -280,7 +280,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -291,7 +291,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière de l'appareil pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -354,7 +354,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Toujours fourni
 </details>
 
@@ -365,7 +365,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures pleines, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -376,7 +376,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
-  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance instantanée.
+  - **Description** : Affiche la consommation énergétique journalière du site pendant les heures creuses, jusqu'à la dernière heure terminée. **Ce n'est pas du temps réel** : la valeur a entre 1 h 05 et 2 h 05 de retard, car Voltalis publie la consommation d'une heure une fois celle-ci terminée. Pour le temps réel, utilisez le capteur de puissance actuelle.
   - **Disponibilité** : Fourni pour les contrats Heures pleines/Heures creuses
 </details>
 
@@ -772,8 +772,8 @@ data:
 Ces actions de service sont particulièrement utiles pour créer des automatisations :
 
 ```yaml
-# Accélérer le chauffage à l'arrivée
 automation:
+  # Accélérer le chauffage à l'arrivée
   - alias: "Accélérer le chauffage à l'arrivée"
     trigger:
       - platform: zone
@@ -787,8 +787,7 @@ automation:
         data:
           duration_hours: 2
 
-# Définir le mode économie la nuit
-automation:
+  # Définir le mode économie la nuit
   - alias: "Mode économie la nuit"
     trigger:
       - platform: time
@@ -801,8 +800,7 @@ automation:
           preset_mode: eco
           duration_hours: 8
 
-# Retour au mode automatique le matin
-automation:
+  # Retour au mode automatique le matin
   - alias: "Mode automatique le matin"
     trigger:
       - platform: time
@@ -812,12 +810,11 @@ automation:
         target:
           entity_id: climate.chambre
 
-# Économiser pendant les heures pleines
-automation:
+  # Économiser pendant les heures pleines
   - alias: "Éco pendant les heures pleines"
     trigger:
       - platform: state
-        entity_id: sensor.mon_contrat_tarif_actuel
+        entity_id: sensor.mon_contrat_6_kva_peak_off_peak_tarif_actuel
         to: "peak"
     action:
       - service: voltalis.set_manual_mode
@@ -825,10 +822,18 @@ automation:
           entity_id: climate.chambre
         data:
           preset_mode: eco
-          duration_hours: 2
 
-# Sélectionner le programme « Vacances » quand l'alarme est activée pour les vacances
-automation:
+  - alias: "Retour au planning pendant les heures creuses"
+    trigger:
+      - platform: state
+        entity_id: sensor.mon_contrat_6_kva_peak_off_peak_tarif_actuel
+        to: "off-peak"
+    action:
+      - service: voltalis.disable_manual_mode
+        target:
+          entity_id: climate.chambre
+
+  # Sélectionner le programme « Vacances » quand l'alarme est activée pour les vacances
   - alias: "Voltalis en vacances"
     trigger:
       - platform: state
@@ -841,8 +846,7 @@ automation:
         data:
           option: "quicksettings-longleave"
 
-# Être averti quand un appareil est déconnecté
-automation:
+  # Être averti quand un appareil est déconnecté
   - alias: "Appareil Voltalis déconnecté"
     trigger:
       - platform: state

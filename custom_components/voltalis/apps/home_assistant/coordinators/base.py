@@ -76,7 +76,7 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             )
         else:
             # The Voltalis API cannot be reached: Home Assistant logs it at info level. Only the first time of an
-            # outage: the energy and live power coordinators then try again sooner, once
+            # outage: the live power coordinator then tries again sooner, once
             is_new_outage = isinstance(err, VoltalisConnectionException) and not is_logged
             error_type = UpdateFailedUnreachable if is_new_outage else UpdateFailed
             error = error_type(

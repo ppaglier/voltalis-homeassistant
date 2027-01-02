@@ -25,7 +25,7 @@ async def test_diagnostics_hold_the_data_without_personal_ones(fixture: HomeAssi
 
     # Home Assistant writes it as JSON
     content = json.dumps(diagnostics)
-    for personal_data in ("test@example.com", "secret", "Heater 1", "Morning Program"):
+    for personal_data in ("test@example.com", "secret", "Heater 1", "Morning Program", "ACME"):
         assert personal_data not in content
     assert diagnostics["entry"]["state"] == "loaded"
     assert diagnostics["entry"]["data"]["site_id"] == "**REDACTED**"

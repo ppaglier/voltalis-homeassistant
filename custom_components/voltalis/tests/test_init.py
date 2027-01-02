@@ -21,7 +21,7 @@ from pytest_homeassistant.common import async_fire_time_changed
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
-from custom_components.voltalis.const import CONF_DEFAULT_TEMP, DOMAIN
+from custom_components.voltalis.const import CONF_DEFAULT_TEMP, CONF_LOG_LEVEL, DOMAIN, LogLevelEnum
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisAuthenticationException
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_client_aiohttp import VoltalisClientAiohttp
@@ -399,6 +399,9 @@ async def test_the_reason_of_a_failed_setup_is_shown_and_logged_once(
 
     entry = fixture.get_config_entry()
     assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    # A connection error is logged at info level
+    caplog.handler.setLevel(logging.INFO)
+    fixture.hass.config_entries.async_update_entry(entry, options={CONF_LOG_LEVEL: LogLevelEnum.DEBUG})
     fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
     caplog.clear()
     for _ in range(3):
