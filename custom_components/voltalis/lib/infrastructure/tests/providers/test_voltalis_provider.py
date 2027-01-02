@@ -1,4 +1,5 @@
 import logging
+import traceback
 from datetime import date, datetime, time
 from typing import AsyncGenerator, TypeAlias
 from unittest.mock import AsyncMock
@@ -43,6 +44,7 @@ from custom_components.voltalis.lib.domain.shared.providers.http_client import (
     HttpClientResponse,
 )
 from custom_components.voltalis.lib.domain.shared.range_model import RangeModel
+from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_device import VoltalisDeviceDto
 from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_subscriber_contract import (
     VoltalisSubscriberContractDto,
 )
@@ -562,17 +564,16 @@ async def test_an_invalid_item_does_not_hide_the_others(
     """Regression: a value added by Voltalis on one device made every entity unavailable. Logged once."""
 
     provider = _require_api_provider(fixture)
-    valid = {"id": 1, "enabled": True, "name": "Night"}
+    valid = VoltalisDeviceDto.from_device(DeviceBuilder().with_id(1).build()).model_dump(mode="json", by_alias=True)
 
     async def send_request(**_: object) -> HttpClientResponse[object]:
         return HttpClientResponse(data=[{"id": "unknown"}, valid], status=200, url="")
 
     monkeypatch.setattr(provider._client, "send_request", send_request)
     for _ in range(2):
-        assert list(await provider.get_programs()) == [1]
+        assert list(await provider.get_devices()) == [1]
     warnings = [record.getMessage() for record in caplog.records if "are ignored" in record.getMessage()]
-    assert len(warnings) == 2
-    assert "Some quick programs" in warnings[0] and "Some user programs" in warnings[1]
+    assert len(warnings) == 1
 
 
 @pytest.mark.integration
@@ -607,6 +608,36 @@ async def test_an_invalid_contract_refuses_the_whole_list(
         await provider.get_energy_contracts()
     # The values are personal data: they must not be in the logs
     assert "secret-value" not in str(error.value)
+
+
+@pytest.mark.integration
+async def test_an_invalid_program_refuses_the_whole_list(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: without the enabled program, selecting another one left both of them enabled."""
+
+    provider = _require_api_provider(fixture)
+    data = [{"id": 1, "name": None, "enabled": True}, {"id": 2, "name": "b", "enabled": False}]
+    monkeypatch.setattr(
+        provider._client, "send_request", AsyncMock(return_value=HttpClientResponse(data=data, status=200, url=""))
+    )
+    with pytest.raises(VoltalisValidationException):
+        await provider.get_programs()
+
+
+@pytest.mark.integration
+async def test_an_invalid_consumption_is_described_without_its_values(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the answer of Voltalis was copied in the logs."""
+
+    provider = _require_api_provider(fixture)
+    response = HttpClientResponse(data={"address": "secret-value"}, status=200, url="")
+    monkeypatch.setattr(provider._client, "send_request", AsyncMock(return_value=response))
+    for request in (provider.get_live_power(), provider.get_devices_daily_energy(date(2027, 1, 2))):
+        with pytest.raises(VoltalisValidationException) as error:
+            await request
+        assert "secret-value" not in "".join(traceback.format_exception(error.value))
 
 
 PROVIDER_LOGGER = "tests.voltalis.provider"

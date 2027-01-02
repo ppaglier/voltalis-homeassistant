@@ -26,7 +26,7 @@ from custom_components.voltalis.lib.application.devices_management.handlers.devi
 from custom_components.voltalis.lib.domain.devices_management.energy.device_energy import DeviceEnergy, EnergyRecord
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException, VoltalisException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 
 PEAK = "peak"
@@ -136,6 +136,8 @@ class VoltalisEnergyStatisticsPublisher:
         except VoltalisConnectionException as err:
             # Like the coordinators: the next update catches up
             self.__logger.info("Voltalis energy statistics update failed: %s", err)
+        except VoltalisException as err:
+            self.__logger.error("Voltalis energy statistics update failed: %s", err)
         except Exception:
             self.__logger.exception("Voltalis energy statistics update failed")
 

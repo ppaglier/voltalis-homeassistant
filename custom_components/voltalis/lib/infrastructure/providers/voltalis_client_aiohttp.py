@@ -198,13 +198,13 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             self.__storage["auth_token"] = None
             self.__storage["site_id"] = None
 
-    async def __login_again(self, *, refused_token: SecretStr | None) -> None:
+    async def __login_again(self, *, refused_token: SecretStr | None, failed_login_count: int) -> None:
         """
         Log in with the stored credentials, on the current site.
-        refused_token is the token of the request that needs a new login (None if it had none).
+        refused_token is the token of the request that needs a new login (None if it had none), and failed_login_count
+        the number of failed logins when it was sent.
         """
 
-        failed_login_count = self.__failed_login_count
         async with self.__login_lock:
             current_token = self.__storage["auth_token"]
             if current_token is not None and current_token != refused_token:
@@ -221,7 +221,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             if is_refused and loop.time() < self.__refused_until:
                 raise VoltalisAuthenticationException(str(self.__login_error))
             if not is_refused and self.__failed_login_count != failed_login_count:
-                # The login failed while this request was waiting: do not send as many logins as waiting requests
+                # The login failed since this request was sent: do not send as many logins as running requests
                 raise HttpClientException(f"The login failed: {self.__login_error}")
 
             try:
@@ -247,8 +247,9 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         can_retry = kwargs.pop("can_retry", True)
         kwargs.setdefault("timeout", VoltalisClientAiohttp.REQUEST_TIMEOUT)
 
+        failed_login_count = self.__failed_login_count
         if self.__storage["auth_token"] is None and url != VoltalisClientAiohttp.LOGIN_ROUTE:
-            await self.__login_again(refused_token=None)
+            await self.__login_again(refused_token=None, failed_login_count=failed_login_count)
         token = self.__storage["auth_token"]
 
         _headers = {
@@ -281,7 +282,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             # Not a problem: the token expires regularly
             self.__logger.info("Authentication failed (401), retrying with new login...")
             # An authentication error is not caught: the user has to give new credentials
-            await self.__login_again(refused_token=token)
+            await self.__login_again(refused_token=token, failed_login_count=failed_login_count)
             # Built again from the start, to send the new token
             return await self.send_request(
                 url=url,

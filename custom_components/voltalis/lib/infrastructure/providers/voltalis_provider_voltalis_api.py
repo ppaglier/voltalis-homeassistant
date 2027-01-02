@@ -84,6 +84,12 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         self.__logger = logger
         self.__invalid_items: dict[str, str] = {}  # Track the invalid items of each list for one-shot logging
 
+    @staticmethod
+    def __describe(err: ValidationError) -> str:
+        """Describe an invalid answer without its values, which are personal data and end up in the logs."""
+
+        return str(err.errors(include_input=False, include_url=False, include_context=False))
+
     def __parse_list(self, dto: type[TDto], data: object, *, name: str, is_strict: bool = False) -> list[TDto]:
         """
         Parse the items of a list. An invalid one is left out, so that a value Voltalis adds to one item does not make
@@ -99,9 +105,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
             try:
                 items.append(dto.model_validate(item))
             except ValidationError as err:
-                # Without the values: they are personal data
-                details = err.errors(include_input=False, include_url=False, include_context=False)
-                errors.append(f"item {index}: {details}")
+                errors.append(f"item {index}: {self.__describe(err)}")
 
         message = "; ".join(errors)
         if errors and (is_strict or not items):
@@ -160,7 +164,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         try:
             parsed_realtime_consumption = TypeAdapter(VoltalisRealtimeConsumptionDto).validate_python(response.data)
         except ValidationError as err:
-            raise VoltalisValidationException(f"Invalid realtime consumption: {err}") from err
+            raise VoltalisValidationException(f"Invalid realtime consumption: {self.__describe(err)}") from None
 
         live_power = sum(
             consumption_record.total_consumption_in_wh
@@ -186,7 +190,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         try:
             parsed_consumption = TypeAdapter(VoltalisConsumptionDto).validate_python(response.data)
         except ValidationError as err:
-            raise VoltalisValidationException(f"Invalid consumptions: {err}") from err
+            raise VoltalisValidationException(f"Invalid consumptions: {self.__describe(err)}") from None
 
         devices_consumptions = {
             device_id: [
@@ -290,10 +294,14 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get programs") from err
 
+        # Strict: without the enabled program, the site would look like a site without an enabled program, and selecting
+        # another one would not disable it
         parsed_quick_programs = self.__parse_list(
-            VoltalisProgramDto, quick_programs_response.data, name="quick programs"
+            VoltalisProgramDto, quick_programs_response.data, name="quick programs", is_strict=True
         )
-        parsed_user_programs = self.__parse_list(VoltalisProgramDto, user_programs_response.data, name="user programs")
+        parsed_user_programs = self.__parse_list(
+            VoltalisProgramDto, user_programs_response.data, name="user programs", is_strict=True
+        )
 
         # Set program
         # /api/site/{{site_id}}/programming/program/{program_id}

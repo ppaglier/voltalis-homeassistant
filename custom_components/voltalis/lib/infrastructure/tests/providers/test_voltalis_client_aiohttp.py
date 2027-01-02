@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 from threading import Event, Thread, current_thread
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock
@@ -612,6 +613,43 @@ async def test_a_failed_login_is_shared_and_refused_credentials_are_not_sent_aga
     assert get_login_count() == 1
     await send_requests()
     assert get_login_count() == expected_logins
+
+
+@pytest.mark.integration
+async def test_a_failed_login_is_shared_with_the_requests_sent_before_it(
+    fixture: "VoltalisClientFixture",
+) -> None:
+    """Regression: requests sent together but refused one after the other each logged in again."""
+
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    answers = [threading.Event() for _ in range(3)]  # The server answers in threads
+
+    def refuse_later(body: object, config: dict) -> MockHttpServer.StubResponse:
+        answers[int(config["path_params"]["index"])].wait(timeout=5)
+        return MockHttpServer.StubResponse(status_code=401)
+
+    fixture.server.set_request_handler(
+        url="/api/expired/{index}", method="GET", new_request_handler=MockHttpServer.RequestHandler(handle=refuse_later)
+    )
+    fixture.server.set_request_handler(
+        url="/auth/login",
+        method="POST",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=503)
+        ),
+    )
+    requests: list[asyncio.Task[HttpClientResponse[dict]]] = [
+        asyncio.create_task(fixture.client.send_request(url=f"/api/expired/{index}", method="GET"))
+        for index in range(len(answers))
+    ]
+    while sum(path.startswith("/api/expired") for path in fixture.server.get_requested_paths()) < len(answers):
+        await asyncio.sleep(0.01)
+    for answer, request in zip(answers, requests, strict=True):
+        answer.set()
+        with pytest.raises(HttpClientException):
+            await request
+    assert fixture.server.get_requested_paths().count("/auth/login") == 2
 
 
 @pytest.mark.integration

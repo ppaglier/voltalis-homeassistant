@@ -26,7 +26,10 @@ from custom_components.voltalis.lib.domain.devices_management.energy.device_ener
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract import EnergyContract
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_builder import EnergyContractBuilder
 from custom_components.voltalis.lib.domain.energy_contracts.energy_contract_enum import EnergyContractTypeEnum
-from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisConnectionException
+from custom_components.voltalis.lib.domain.shared.exceptions import (
+    VoltalisAuthenticationException,
+    VoltalisConnectionException,
+)
 from custom_components.voltalis.lib.infrastructure.providers.date_provider_stub import DateProviderStub
 from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_stub import VoltalisProviderStub
 
@@ -349,18 +352,26 @@ async def test_failed_update_is_logged_and_does_not_raise(
 
 
 @pytest.mark.integration
-async def test_an_unreachable_api_is_not_an_unexpected_error(
-    fixture: PublisherFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "error,level",
+    [(VoltalisConnectionException("down"), logging.INFO), (VoltalisAuthenticationException("no"), logging.ERROR)],
+)
+async def test_a_voltalis_error_is_not_an_unexpected_error(
+    fixture: PublisherFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    level: int,
 ) -> None:
     """Regression: an outage after midnight was logged as an error, with a stack trace."""
 
-    monkeypatch.setattr(
-        fixture.provider, "get_devices_daily_energy", AsyncMock(side_effect=VoltalisConnectionException("down"))
-    )
+    monkeypatch.setattr(fixture.provider, "get_devices_daily_energy", AsyncMock(side_effect=error))
+    caplog.set_level(logging.INFO)
     fixture.publisher.start()
     await fixture.hass.async_block_till_done(wait_background_tasks=True)
     await fixture.publisher.async_stop()
-    assert not [record for record in caplog.records if record.name == __name__ and record.levelno > logging.INFO]
+    records = [record for record in caplog.records if "statistics update failed" in record.getMessage()]
+    assert [(record.levelno, record.exc_info) for record in records] == [(level, None)]
 
 
 @pytest.mark.integration

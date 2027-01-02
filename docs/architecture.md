@@ -113,7 +113,7 @@ Every device action ends up as an update of the device's Voltalis *manual settin
   - on a 401, logs in again and retries **once**. Requests refused at the same time share one login, and its failure. Refused credentials are not sent again for `REFUSED_LOGIN_DELAY` (15 minutes), so that a wrong password does not lock the account;
   - gives up after `REQUEST_TIMEOUT` (60 seconds). An answer that is not valid JSON, or a login without token, is an `HttpClientException` like the network errors.
 - `VoltalisProviderVoltalisApi` implements `VoltalisProvider`:
-  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid, or if it is the list of contracts: without the current one, the site would look like a site without contract;
+  - checks every payload against a DTO in `dtos/voltalis_api/`. In a list, an invalid item is left out with a warning, so that a value added by Voltalis does not make the other devices unavailable. The whole answer is refused if no item is valid, or if it is a list of contracts or programs: without the current contract or the enabled program, the site would look like a site that has none. A device left out during the setup gets its entities at the next reload. Error messages never contain the values, which are personal data;
   - converts the DTOs into domain models;
   - turns HTTP and validation errors into `Voltalis*Exception`.
 - Endpoints are listed in [voltalis-api.md](voltalis-api.md).
