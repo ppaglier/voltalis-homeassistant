@@ -365,10 +365,13 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         if device.manual_setting is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="manual_setting_not_supported")
 
-        # Some devices only have the "on" mode
-        has_comfort = DeviceModeEnum.COMFORT in device.available_modes
-        target_mode = DeviceModeEnum.COMFORT if has_comfort else DeviceModeEnum.ON
-        target_temp = self._voltalis_module.config.default_comfort_temp + CLIMATE_BOOST_TEMP_INCREASE
+        # Some devices only have the "on" mode, or only a temperature
+        target_mode = device.get_first_available_mode(
+            DeviceModeEnum.COMFORT, DeviceModeEnum.ON, DeviceModeEnum.TEMPERATURE
+        )
+        target_temp = min(
+            self._voltalis_module.config.default_comfort_temp + CLIMATE_BOOST_TEMP_INCREASE, self.max_temp
+        )
 
         # In temperature mode, the comfort mode could be colder than the current target: a boost never lowers it
         current_temp = device.programming.temperature_target
@@ -386,6 +389,9 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
             self.__check_preset(PRESET_TO_HA[DeviceCurrentPresetEnum.TEMPERATURE])
             target_mode = DeviceModeEnum.TEMPERATURE
             target_temp = temperature
+
+        if target_mode is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="quick_boost_not_supported")
 
         async with self._async_voltalis_action():
             await self._voltalis_module.set_device_temperature_handler.handle(

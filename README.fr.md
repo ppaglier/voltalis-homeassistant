@@ -747,7 +747,7 @@ Service : `voltalis.set_quick_boost`
 Accélérez rapidement le chauffage pour une courte période. Utile pour un chauffage rapide avant votre arrivée à la maison.
 
 **Paramètres :**
-- `temperature` (optionnel) : Température cible pour le mode accélération. Dans les limites des [options](#paramètres-de-température). Si non spécifiée, utilise le mode confort, ou augmente la cible de 2°C (jusqu'à 2°C au-dessus de la température confort par défaut au minimum) si l'appareil est en mode température. Pendant un réglage temporaire, par exemple une autre accélération, les augmentations ne se cumulent pas : la cible monte au plus à 2°C au-dessus de la température confort par défaut
+- `temperature` (optionnel) : Température cible pour le mode accélération. Dans les limites des [options](#paramètres-de-température). Si non spécifiée, utilise le mode confort (ou le mode marche), ou augmente la cible de 2°C (jusqu'à 2°C au-dessus de la température confort par défaut au minimum) si l'appareil est en mode température ou n'a aucun de ces deux modes. Pendant un réglage temporaire, par exemple une autre accélération, les augmentations ne se cumulent pas : la cible monte au plus à 2°C au-dessus de la température confort par défaut
 - `duration_hours` (optionnel) : Combien de temps accélérer le chauffage (en heures, décimales acceptées, par ex. `0.5` pour 30 min). Par défaut, 2 heures
 
 **Exemples :**

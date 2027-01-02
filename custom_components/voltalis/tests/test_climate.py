@@ -28,7 +28,7 @@ from homeassistant.helpers import entity_registry
 from homeassistant.util import dt as dt_util
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
-from custom_components.voltalis.const import DOMAIN
+from custom_components.voltalis.const import CONF_CLIMATE_MAX_TEMP, DOMAIN
 from custom_components.voltalis.lib.domain.devices_management.climates.manual_setting_builder import (
     ManualSettingBuilder,
 )
@@ -749,10 +749,7 @@ async def test_climate_refuses_a_temperature_without_the_temperature_mode(
 ) -> None:
     """The device has no such mode: Voltalis would receive a setting it cannot apply."""
 
-    device = fixture.voltalis_server.get_storage()["devices"][1]
-    modes = [mode for mode in device.available_modes if mode is not DeviceModeEnum.TEMPERATURE]
-    fixture.voltalis_server.given_devices([device.model_copy(update={"available_modes": modes})])
-    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+    await _async_given_available_modes(fixture, [DeviceModeEnum.COMFORT, DeviceModeEnum.ECO])
 
     with pytest.raises(ServiceValidationError) as error:
         await fixture.async_call_service(DOMAIN, service_id, "climate.heater_1", {"temperature": 20.0})
@@ -765,6 +762,42 @@ async def test_climate_quick_boost_without_comfort_mode(fixture: HomeAssistantFi
 
     await fixture.async_call_service(DOMAIN, "set_quick_boost", "climate.heater_2", {"duration_hours": 1})
     assert fixture.voltalis_server.get_storage()["manual_settings"][2].mode is DeviceModeEnum.ON
+
+
+async def _async_given_available_modes(fixture: HomeAssistantFixture, modes: list[DeviceModeEnum]) -> None:
+    device = fixture.voltalis_server.get_storage()["devices"][1]
+    fixture.voltalis_server.given_devices([device.model_copy(update={"available_modes": modes})])
+    assert await fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("max_temp,expected", [(30.0, 23.0), (22.0, 22.0)])
+async def test_climate_quick_boost_with_only_a_temperature(
+    fixture: HomeAssistantFixture, max_temp: float, expected: float
+) -> None:
+    """Regression: the "on" mode was sent to a heater that does not have it."""
+
+    fixture.hass.config_entries.async_update_entry(
+        fixture.get_config_entry(), options={CONF_CLIMATE_MAX_TEMP: max_temp}
+    )
+    await _async_given_available_modes(fixture, [DeviceModeEnum.ECO, DeviceModeEnum.TEMPERATURE])
+
+    await fixture.async_call_service(DOMAIN, "set_quick_boost", "climate.heater_1", {"duration_hours": 1})
+    manual_setting = fixture.voltalis_server.get_storage()["manual_settings"][1]
+    assert (manual_setting.mode, manual_setting.temperature_target) == (DeviceModeEnum.TEMPERATURE, expected)
+
+
+@pytest.mark.e2e
+async def test_climate_quick_boost_without_a_mode_that_heats_more(fixture: HomeAssistantFixture) -> None:
+    """Regression: the "on" mode was sent to a heater that does not have it."""
+
+    await _async_given_available_modes(fixture, [DeviceModeEnum.ECO, DeviceModeEnum.AWAY])
+    manual_setting = fixture.voltalis_server.get_storage()["manual_settings"][1]
+
+    with pytest.raises(ServiceValidationError) as error:
+        await fixture.async_call_service(DOMAIN, "set_quick_boost", "climate.heater_1", {"duration_hours": 1})
+    assert error.value.translation_key == "quick_boost_not_supported"
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1] == manual_setting
 
 
 @pytest.mark.e2e

@@ -256,11 +256,17 @@
     "action_failed": {
       "message": "Voltalis could not apply the change: {error}"
     },
+    "capture_load_shedding_failed": {
+      "message": "The load shedding data could not be recorded: Voltalis returned none. Try again later."
+    },
     "temperature_out_of_range": {
       "message": "The temperature {temperature} °C is not between {min_temp} °C and {max_temp} °C."
     },
     "mode_not_supported": {
       "message": "The mode {mode} is not available for this device. Available modes: {modes}."
+    },
+    "quick_boost_not_supported": {
+      "message": "This device cannot be boosted: it has no comfort, on or temperature mode."
     },
     "integration_stopping": {
       "message": "The Voltalis integration is stopping or reloading: try again afterwards."

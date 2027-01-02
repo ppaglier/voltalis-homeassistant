@@ -25,6 +25,7 @@ custom_components/voltalis/
 ├── diagnostics.py             # file downloaded by the user to report an issue
 ├── apps/home_assistant/
 │   ├── home_assistant_module.py   # builds everything, setup / unload
+│   ├── running_actions.py         # actions that run until their end, even when cancelled
 │   ├── services.py                # service actions, registered once by async_setup
 │   ├── coordinators/              # polling, one per data type
 │   ├── entities/                  # device, system and energy-contract entities

@@ -256,11 +256,17 @@
     "action_failed": {
       "message": "Voltalis n'a pas pu appliquer le changement : {error}"
     },
+    "capture_load_shedding_failed": {
+      "message": "Les données de délestage n'ont pas pu être enregistrées : Voltalis n'en a renvoyé aucune. Réessayez plus tard."
+    },
     "temperature_out_of_range": {
       "message": "La température {temperature} °C n'est pas comprise entre {min_temp} °C et {max_temp} °C."
     },
     "mode_not_supported": {
       "message": "Le mode {mode} n'est pas disponible pour cet appareil. Modes disponibles : {modes}."
+    },
+    "quick_boost_not_supported": {
+      "message": "Le chauffage de cet appareil ne peut pas être accéléré : il n'a pas de mode confort, marche ou température."
     },
     "integration_stopping": {
       "message": "L'intégration Voltalis s'arrête ou se recharge : recommencez ensuite."

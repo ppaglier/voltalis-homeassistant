@@ -226,7 +226,7 @@ async def test_capture_button_tells_when_it_failed(
     else:
         with pytest.raises(HomeAssistantError) as error:
             await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, CAPTURE_BUTTON)
-        assert error.value.translation_key == "action_failed"
+        assert error.value.translation_key == "capture_load_shedding_failed"
     capture.assert_awaited_once()
 
 

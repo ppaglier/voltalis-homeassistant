@@ -36,8 +36,11 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
             self._handle_coordinator_update()
 
     @asynccontextmanager
-    async def _async_voltalis_action(self) -> AsyncIterator[None]:
-        """Run the handlers of an action: show their errors to the user, then refresh the data."""
+    async def _async_voltalis_action(self, *, error_key: str = "action_failed") -> AsyncIterator[None]:
+        """
+        Run the handlers of an action: show their errors to the user, then refresh the data.
+        The error key is the translation of their errors, for an action that changes nothing in Voltalis.
+        """
 
         try:
             yield
@@ -46,7 +49,7 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
         except VoltalisException as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="action_failed",
+                translation_key=error_key,
                 translation_placeholders={"error": str(err)},
             ) from err
         finally:

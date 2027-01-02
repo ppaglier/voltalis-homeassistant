@@ -27,7 +27,17 @@ class VoltalisDeviceSwitch(VoltalisDeviceEntity, SwitchEntity):  # pyright: igno
         """Initialize the program select entity."""
         super().__init__(entry, device, entry.runtime_data.voltalis_home_assistant_module.device_coordinator)
 
-        self.__on_mode = DeviceModeEnum.ON if DeviceModeEnum.ON in device.available_modes else DeviceModeEnum.COMFORT
+        # The mode that heats the most, among those of the device
+        self.__on_mode = (
+            device.get_first_available_mode(
+                DeviceModeEnum.ON,
+                DeviceModeEnum.COMFORT,
+                DeviceModeEnum.TEMPERATURE,
+                DeviceModeEnum.ECO,
+                DeviceModeEnum.AWAY,
+            )
+            or DeviceModeEnum.COMFORT
+        )
 
     @property
     def _current_device(self) -> DeviceDto:
@@ -62,7 +72,7 @@ class VoltalisDeviceSwitch(VoltalisDeviceEntity, SwitchEntity):  # pyright: igno
     async def __toggle(self, is_on: bool) -> None:
         """Set manual mode for the device.
 
-        When turning on, forces comfort mode for immediate heating.
+        When turning on, forces the mode that heats the most, for immediate heating.
         When turning off, maintains current mode.
         """
 

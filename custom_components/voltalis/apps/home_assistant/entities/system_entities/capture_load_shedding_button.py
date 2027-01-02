@@ -25,5 +25,5 @@ class VoltalisSystemCaptureLoadSheddingButton(VoltalisSystemEntity, ButtonEntity
     async def async_press(self) -> None:
         """Log the raw Voltalis data."""
 
-        async with self._async_voltalis_action():
+        async with self._async_voltalis_action(error_key="capture_load_shedding_failed"):
             await self._voltalis_module.capture_load_shedding_handler.handle()
