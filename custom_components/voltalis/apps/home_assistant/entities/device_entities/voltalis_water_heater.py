@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from homeassistant.components.water_heater import WaterHeaterEntity
@@ -14,7 +15,6 @@ from custom_components.voltalis.apps.home_assistant.entities.base_entities.volta
     VoltalisDeviceEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
-from custom_components.voltalis.apps.home_assistant.run_to_completion import async_run_to_completion
 from custom_components.voltalis.const import CLIMATE_UNIT
 from custom_components.voltalis.lib.application.devices_management.commands.set_water_heater_operation_command import (
     SetWaterHeaterOperationCommand,
@@ -27,6 +27,7 @@ from custom_components.voltalis.lib.domain.devices_management.devices.device imp
 from custom_components.voltalis.lib.domain.devices_management.water_heaters.water_heater_current_operations_enum import (  # noqa: E501
     WaterHeaterCurrentOperationEnum,
 )
+from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
 
 
 class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity):  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -59,6 +60,8 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
         self._attr_operation_list = list(WATER_HEATER_OPERATION_TO_HA.values())
         self._attr_is_away_mode_on = False
         self.__before_away_mode_operation: WaterHeaterCurrentOperationEnum | None = None
+        # A cancelled action goes on: the next one must wait for its result
+        self.__operation_lock = asyncio.Lock()
 
     @property
     def _current_device(self) -> DeviceDto:
@@ -106,17 +109,23 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
         await self.__async_set_operation(WATER_HEATER_OPERATION_FROM_HA[operation_mode])
 
     async def __async_set_operation(self, operation: WaterHeaterCurrentOperationEnum) -> None:
-        """Set new operation mode from a library value."""
+        """Set new operation mode from a library value. Any operation ends the away mode."""
 
-        async with self._async_voltalis_action():
-            await self._voltalis_module.set_water_heater_operation_handler.handle(
-                SetWaterHeaterOperationCommand(
-                    device=self._current_device,
-                    operation_mode=operation,
-                )
-            )
-            # Only once Voltalis accepted the change. Any operation ends the away mode
+        await self._voltalis_module.running_actions.async_run(self.__async_set_operation_and_end_away_mode(operation))
+
+    async def __async_set_operation_and_end_away_mode(self, operation: WaterHeaterCurrentOperationEnum) -> None:
+        async with self.__operation_lock, self._async_voltalis_action():
+            await self.__async_send_operation(operation)
+            # Only once Voltalis accepted the change
             self.__end_away_mode()
+
+    async def __async_send_operation(self, operation: WaterHeaterCurrentOperationEnum) -> None:
+        await self._voltalis_module.set_water_heater_operation_handler.handle(
+            SetWaterHeaterOperationCommand(
+                device=self._current_device,
+                operation_mode=operation,
+            )
+        )
 
     # ------------------------------------------------------------------
     # Away mode handling
@@ -168,26 +177,51 @@ class VoltalisWaterHeater(VoltalisDeviceEntity, WaterHeaterEntity, RestoreEntity
         """Enable away mode by turning off the water heater."""
 
         # The operation to go back to must be kept, whatever happens to the caller
-        await async_run_to_completion(self.hass, self.__async_turn_away_mode_on())
+        await self._voltalis_module.running_actions.async_run(self.__async_turn_away_mode_on())
 
     async def __async_turn_away_mode_on(self) -> None:
-        # When it is already on, the operation to go back to is known: the current one is "off"
-        before_away_mode_operation = (
-            self.__before_away_mode_operation if self._attr_is_away_mode_on else self.__current_operation
-        )
-        await self.__async_set_operation(WaterHeaterCurrentOperationEnum.OFF)
-        # After the refresh of the action, so that an answer requested before it does not end the away mode
-        self.__before_away_mode_operation = before_away_mode_operation
-        self._attr_is_away_mode_on = True
-        self.async_write_ha_state()
+        async with self.__operation_lock:
+            if self._attr_is_away_mode_on:
+                # The current operation is "off": the one to go back to is already known
+                before_away_mode_operation = self.__before_away_mode_operation
+            elif self._current_device.programming.prog_type is not ProgramTypeEnum.MANUAL:
+                # "Off" can be a part of the planning
+                before_away_mode_operation = WaterHeaterCurrentOperationEnum.AUTO
+            else:
+                before_away_mode_operation = self.__current_operation
+
+            is_accepted = False
+            try:
+                async with self._async_voltalis_action():
+                    await self.__async_send_operation(WaterHeaterCurrentOperationEnum.OFF)
+                    is_accepted = True
+            finally:
+                # Voltalis may have accepted a request that failed: the refreshed data tell it. If they are missing too,
+                # the next ones end the away mode if it was not accepted
+                if (
+                    is_accepted
+                    or not self.coordinator.last_update_success
+                    or self.__current_operation is WaterHeaterCurrentOperationEnum.OFF
+                ):
+                    self.__before_away_mode_operation = before_away_mode_operation
+                    self._attr_is_away_mode_on = True
+                    self.async_write_ha_state()
 
     async def async_turn_away_mode_off(self) -> None:
         """Disable away mode by returning to the previous operation (automatic if it is unknown)."""
 
-        if not self._attr_is_away_mode_on:
-            # Nothing to leave: keep the operation that the user chose
-            return
-        await self.__async_set_operation(self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO)
+        await self._voltalis_module.running_actions.async_run(self.__async_turn_away_mode_off())
+
+    async def __async_turn_away_mode_off(self) -> None:
+        async with self.__operation_lock:
+            if not self._attr_is_away_mode_on:
+                # Nothing to leave: keep the operation that the user chose
+                return
+            async with self._async_voltalis_action():
+                await self.__async_send_operation(
+                    self.__before_away_mode_operation or WaterHeaterCurrentOperationEnum.AUTO
+                )
+                self.__end_away_mode()
 
     # ------------------------------------------------------------------
     # On/Off handling

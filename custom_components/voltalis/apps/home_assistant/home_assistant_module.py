@@ -32,6 +32,7 @@ from custom_components.voltalis.apps.home_assistant.load_shedding.stop_modulatio
     StopModulationManager,
 )
 from custom_components.voltalis.apps.home_assistant.migrations import energy_migration
+from custom_components.voltalis.apps.home_assistant.running_actions import RunningActions
 from custom_components.voltalis.apps.home_assistant.stats_publishers.energy_statistics import (
     VoltalisEnergyStatisticsPublisher,
 )
@@ -136,6 +137,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         # Initialize the Home Assistant specific setup
         self.hass = hass
+        self.running_actions = RunningActions(self.hass)
         self.entry = entry
 
         self.hass.data.setdefault(DOMAIN, {})
@@ -201,6 +203,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             hass=self.hass,
             site_id=current_site_id,
             handler=self.stop_modulation_handler,
+            running_actions=self.running_actions,
         )
         await self.stop_modulation_manager.async_load()
 
@@ -246,14 +249,14 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         await self.__unload_publishers()
 
-        # Unload platforms FIRST before closing the client session
+        # The running actions first: the next setup reads what they store (away mode, date of the next stop)
+        await self.running_actions.async_wait()
+
+        # Unload platforms before closing the client session
         unload_ok = await self.hass.config_entries.async_unload_platforms(self.entry, self.PLATFORMS)
 
         # Then unload coordinators
         await self.__unload_coordinators()
-
-        # A stop of the load shedding still running has to store its date first: the next setup reads it
-        await self.stop_modulation_manager.async_wait_for_running_stop()
 
         # Finally, close the client session
         await self.__async_logout()

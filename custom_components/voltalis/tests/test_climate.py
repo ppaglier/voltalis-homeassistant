@@ -1,7 +1,9 @@
 """E2E tests for the Voltalis climate platform."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import timedelta
+from typing import Any
 from unittest.mock import patch
 
 import probatio
@@ -757,6 +759,51 @@ async def test_climate_quick_boosts_do_not_add_up(fixture: HomeAssistantFixture)
     for _ in range(3):
         await fixture.async_call_service(DOMAIN, "set_quick_boost", entity_id, {"duration_hours": 1})
         assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 26.0
+
+
+@pytest.mark.e2e
+async def test_climate_action_cancelled_during_its_refresh(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: every entity became unavailable, so Home Assistant skipped the next actions without an error."""
+
+    entity_id = "climate.heater_1"
+    handler = fixture.get_home_assistant_voltalis_module().get_devices_handler
+    handle = handler.handle
+    started, answered = asyncio.Event(), asyncio.Event()
+
+    async def slow_handle() -> Any:
+        started.set()
+        await answered.wait()
+        return await handle()
+
+    async def set_temperature(temperature: float) -> None:
+        await fixture.hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: entity_id, ATTR_TEMPERATURE: temperature},
+            blocking=True,
+        )
+
+    monkeypatch.setattr(handler, "handle", slow_handle)
+    first = asyncio.create_task(set_temperature(20.0))
+    await started.wait()
+    first.cancel()
+    second = asyncio.create_task(set_temperature(25.0))
+    await asyncio.sleep(0.05)
+    answered.set()
+    await second
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 25.0
+
+
+@pytest.mark.e2e
+async def test_climate_quick_boost_over_a_temporary_setting(fixture: HomeAssistantFixture) -> None:
+    """Regression: a temporary setting was taken for a boost, so the boost did not raise the temperature."""
+
+    entity_id = "climate.heater_1"
+    await fixture.async_call_service(DOMAIN, "set_manual_mode", entity_id, {"temperature": 24.0, "duration_hours": 3})
+    await fixture.async_call_service(DOMAIN, "set_quick_boost", entity_id, {"duration_hours": 1})
+    assert fixture.voltalis_server.get_storage()["manual_settings"][1].temperature_target == 26.0
 
 
 # We can't use the module-level because of the hass fixture scope

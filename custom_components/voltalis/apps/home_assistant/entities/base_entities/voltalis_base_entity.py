@@ -50,7 +50,8 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
         finally:
             # Also after a failure: Voltalis may have accepted the change, or a part of it.
             # At once (async_request_refresh can wait 10 seconds): the next action is built from these data
-            await self.coordinator.async_refresh()
+            # Until its end: a cancelled refresh makes every entity unavailable, and Home Assistant skips their actions
+            await self._voltalis_module.running_actions.async_run(self.coordinator.async_refresh())
 
     @property
     def unique_internal_name(self) -> str:

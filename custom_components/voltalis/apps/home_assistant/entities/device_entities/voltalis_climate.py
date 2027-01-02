@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.climate import ClimateEntity
@@ -75,6 +76,9 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         # We don't set name there because this is only one entity per device
         # and the device name is already used for the main entity.
         self._attr_name = None
+
+        # End of the last boost, to recognize it among the other temporary settings
+        self.__boost_end_date: datetime | None = None
 
         self._attr_min_temp = self._voltalis_module.config.climate_min_temp
         self._attr_max_temp = self._voltalis_module.config.climate_max_temp
@@ -370,8 +374,9 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
         if device.programming.mode is DeviceModeEnum.TEMPERATURE and current_temp is not None:
             target_mode = DeviceModeEnum.TEMPERATURE
             # A boost started during another one extends it, without adding up the increases
-            is_temporary = device.manual_setting.enabled and device.manual_setting.end_date is not None
-            increase = 0 if is_temporary else CLIMATE_BOOST_TEMP_INCREASE
+            end_date = device.manual_setting.end_date if device.manual_setting.enabled else None
+            is_boosting = end_date is not None and end_date == self.__boost_end_date
+            increase = 0 if is_boosting else CLIMATE_BOOST_TEMP_INCREASE
             boosted_temp = max(target_temp, current_temp + increase)
             target_temp = max(current_temp, min(boosted_temp, self.max_temp))
 
@@ -390,3 +395,6 @@ class VoltalisClimate(VoltalisDeviceEntity, ClimateEntity):  # pyright: ignore[r
                     duration_hours=duration_hours,
                 )
             )
+        # Read from the refreshed data
+        manual_setting = self._current_device.manual_setting
+        self.__boost_end_date = manual_setting.end_date if manual_setting is not None else None
