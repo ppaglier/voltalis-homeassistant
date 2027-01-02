@@ -18,6 +18,8 @@ class VoltalisSiteDto(CustomModel):
     @field_validator("id", mode="before")
     @classmethod
     def _id_to_str(cls, value: object) -> str:
+        if value is None:
+            raise ValueError("A site must have an id")
         return str(value)
 
     @property

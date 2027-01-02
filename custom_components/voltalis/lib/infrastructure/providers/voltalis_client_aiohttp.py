@@ -1,3 +1,4 @@
+import asyncio
 from logging import Logger
 from typing import Any, TypedDict
 
@@ -27,6 +28,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
     LOGIN_ROUTE = "/auth/login"
     # A server that does not answer must not hold the unload of the entry
     LOGOUT_TIMEOUT = ClientTimeout(total=10)
+    # The default one of aiohttp (5 minutes) is longer than the interval between two refreshes
+    REQUEST_TIMEOUT = ClientTimeout(total=60)
 
     class Storage(TypedDict):
         """Dict that represent the storage of the client"""
@@ -56,6 +59,10 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         # Lets a login see that a logout happened while it was waiting for its answer
         self.__logout_count = 0
 
+        # Requests refused at the same time share a single login, and its refusal
+        self.__login_lock = asyncio.Lock()
+        self.__refused_login_count = 0
+
         self.__logger = logger
 
     @property
@@ -82,12 +89,17 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
                 body=payload,
                 can_retry=False,
             )
-            return SecretStr(response.data["token"])
         except HttpClientException as err:
-            self.__logger.error("Error while getting access token: %s", err)
+            # Logged at debug level only: the caller logs the error, once per outage
+            self.__logger.debug("Error while getting access token: %s", err)
             if err.response and err.response.status == 401:
                 raise VoltalisAuthenticationException("Invalid username or password") from err
             raise err
+
+        token = response.data.get("token") if isinstance(response.data, dict) else None
+        if not isinstance(token, str) or not token:
+            raise HttpClientException("The Voltalis login answer has no token")
+        return SecretStr(token)
 
     async def get_sites(self, *, can_retry: bool = True) -> list[VoltalisSiteDto]:
         """Get all the sites of the logged account, the default site first."""
@@ -100,6 +112,9 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         data = response.data
         sites: list[VoltalisSiteDto] = []
         try:
+            if "defaultSite" not in data and "otherSites" not in data:
+                # Not an account without any site: the answer is not the expected one
+                raise TypeError("No site key in the answer")
             default_site = data.get("defaultSite")
             if default_site:
                 sites.append(VoltalisSiteDto.model_validate({**default_site, "default": True}))
@@ -130,7 +145,7 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
 
         sites = await self.get_sites()
         if all(site.id != site_id for site in sites):
-            raise VoltalisSiteNotFoundException(f"Site {site_id} is no longer available on this Voltalis account")
+            raise VoltalisSiteNotFoundException(f"Site {site_id} is no longer available on this Voltalis account.")
         return sites
 
     async def login(self, *, username: str, password: SecretStr, site_id: str | None = None) -> None:
@@ -175,15 +190,31 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             self.__storage["auth_token"] = None
             self.__storage["site_id"] = None
 
-    async def __login_again(self) -> None:
-        """Log in with the stored credentials, on the current site."""
+    async def __login_again(self, *, refused_token: SecretStr | None) -> None:
+        """
+        Log in with the stored credentials, on the current site.
+        refused_token is the token of the request that needs a new login (None if it had none).
+        """
 
-        username = self.__storage["username"]
-        password = self.__storage["password"]
-        if username is None or password is None:
-            # Not an authentication error: the credentials are not wrong, the client was logged out
-            raise HttpClientException("The Voltalis client is logged out")
-        await self.login(username=username, password=password, site_id=self.__storage["site_id"])
+        refused_login_count = self.__refused_login_count
+        async with self.__login_lock:
+            current_token = self.__storage["auth_token"]
+            if current_token is not None and current_token != refused_token:
+                # Another request logged in while this one was waiting
+                return
+            if self.__refused_login_count != refused_login_count:
+                raise VoltalisAuthenticationException("Invalid username or password")
+
+            username = self.__storage["username"]
+            password = self.__storage["password"]
+            if username is None or password is None:
+                # Not an authentication error: the credentials are not wrong, the client was logged out
+                raise HttpClientException("The Voltalis client is logged out")
+            try:
+                await self.login(username=username, password=password, site_id=self.__storage["site_id"])
+            except VoltalisAuthenticationException:
+                self.__refused_login_count += 1
+                raise
 
     async def send_request(
         self,
@@ -198,9 +229,11 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
         """Send http requests to Voltalis."""
 
         can_retry = kwargs.pop("can_retry", True)
+        kwargs.setdefault("timeout", VoltalisClientAiohttp.REQUEST_TIMEOUT)
 
         if self.__storage["auth_token"] is None and url != VoltalisClientAiohttp.LOGIN_ROUTE:
-            await self.__login_again()
+            await self.__login_again(refused_token=None)
+        token = self.__storage["auth_token"]
 
         _headers = {
             **{
@@ -209,8 +242,8 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             },
             **(headers or {}),
         }
-        if self.__storage["auth_token"] is not None:
-            _headers["Authorization"] = f"Bearer {self.__storage['auth_token'].get_secret_value()}"
+        if token is not None:
+            _headers["Authorization"] = f"Bearer {token.get_secret_value()}"
 
         _url = url
         if self.__storage["site_id"] is not None:
@@ -229,9 +262,10 @@ class VoltalisClientAiohttp(HttpClientAiohttp):
             if ex.response is None or ex.response.status != 401 or not can_retry:
                 raise ex
 
-            self.__logger.warning("Authentication failed (401), retrying with new login...")
+            # Not a problem: the token expires regularly
+            self.__logger.info("Authentication failed (401), retrying with new login...")
             # An authentication error is not caught: the user has to give new credentials
-            await self.__login_again()
+            await self.__login_again(refused_token=token)
             # Built again from the start, to send the new token
             return await self.send_request(
                 url=url,

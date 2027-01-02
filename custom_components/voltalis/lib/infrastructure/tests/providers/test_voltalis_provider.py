@@ -1,6 +1,7 @@
 import logging
 from datetime import date, datetime, time
 from typing import AsyncGenerator, TypeAlias
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -549,6 +550,42 @@ async def test_api_provider_raises_connection_exception_on_update_error(
             await provider.toggle_program(ProgramBuilder().with_id(1).with_type(ProgramTypeEnum.USER).build())
         else:
             await getattr(provider, target_method)()
+
+
+@pytest.mark.integration
+async def test_an_invalid_item_does_not_hide_the_others(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: a value added by Voltalis on one device made every entity unavailable. Logged once."""
+
+    provider = _require_api_provider(fixture)
+    valid = {"id": 1, "enabled": True, "name": "Night"}
+
+    async def send_request(**_: object) -> HttpClientResponse[object]:
+        return HttpClientResponse(data=[{"id": "unknown"}, valid], status=200, url="")
+
+    monkeypatch.setattr(provider._client, "send_request", send_request)
+    for _ in range(2):
+        assert list(await provider.get_programs()) == [1]
+    warnings = [record.getMessage() for record in caplog.records if "are ignored" in record.getMessage()]
+    assert len(warnings) == 2
+    assert "Some quick programs" in warnings[0] and "Some user programs" in warnings[1]
+
+
+@pytest.mark.integration
+async def test_toggle_program_sends_the_name_that_voltalis_knows(
+    fixture: "VoltalisProviderFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: the default program was renamed "program-default" on Voltalis."""
+
+    provider = _require_api_provider(fixture)
+    send_request = AsyncMock(return_value=HttpClientResponse(data=None, status=200, url=""))
+    monkeypatch.setattr(provider._client, "send_request", send_request)
+    await provider.toggle_program(
+        ProgramBuilder().with_id(1).with_name("program-default").with_type(ProgramTypeEnum.USER).build()
+    )
+    assert send_request.await_args is not None
+    assert "program.default" in str(send_request.await_args.kwargs)
 
 
 PROVIDER_LOGGER = "tests.voltalis.provider"

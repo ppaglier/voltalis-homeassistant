@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from datetime import date
-from typing import cast
+from typing import TypeVar, cast
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -18,6 +18,7 @@ from custom_components.voltalis.lib.domain.energy_contracts.energy_contract impo
 from custom_components.voltalis.lib.domain.energy_contracts.live_power import LivePower
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 from custom_components.voltalis.lib.domain.programs_management.programs.program_enum import ProgramTypeEnum
+from custom_components.voltalis.lib.domain.shared.custom_model import CustomModel
 from custom_components.voltalis.lib.domain.shared.exceptions import (
     VoltalisConnectionException,
     VoltalisValidationException,
@@ -54,6 +55,8 @@ from custom_components.voltalis.lib.infrastructure.dtos.voltalis_api.voltalis_su
     VoltalisSubscriberContractDto,
 )
 
+TDto = TypeVar("TDto", bound=CustomModel)
+
 
 class VoltalisProviderVoltalisApi(VoltalisProvider):
     """Provider for Voltalis data access using the Voltalis API client."""
@@ -79,6 +82,32 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
     def __init__(self, *, http_client: HttpClient, logger: logging.Logger) -> None:
         self._client = http_client
         self.__logger = logger
+        self.__invalid_items: dict[str, str] = {}  # Track the invalid items of each list for one-shot logging
+
+    def __parse_list(self, dto: type[TDto], data: object, *, name: str) -> list[TDto]:
+        """
+        Parse the items of a list. An invalid one is left out, so that a value Voltalis adds to one item does not make
+        all the others unavailable. Raise VoltalisValidationException if nothing can be read.
+        """
+
+        if not isinstance(data, list):
+            raise VoltalisValidationException(f"Invalid {name}: a list was expected, not {type(data).__name__}")
+
+        items: list[TDto] = []
+        errors: list[str] = []
+        for index, item in enumerate(data):
+            try:
+                items.append(dto.model_validate(item))
+            except ValidationError as err:
+                errors.append(f"item {index}: {err}")
+
+        message = "; ".join(errors)
+        if errors and not items:
+            raise VoltalisValidationException(f"Invalid {name}: {message}")
+        if errors and self.__invalid_items.get(name) != message:
+            self.__logger.warning("Some %s are ignored, as they are invalid: %s", name, message)
+        self.__invalid_items[name] = message
+        return items
 
     async def get_devices(self) -> dict[int, Device]:
         response: HttpClientResponse[list[dict]]
@@ -90,12 +119,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get devices") from err
 
-        parsed_devices: list[VoltalisDeviceDto]
-        try:
-            parsed_devices = TypeAdapter(list[VoltalisDeviceDto]).validate_python(response.data)
-        except ValidationError as err:
-            self.__logger.error("Error parsing devices: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+        parsed_devices = self.__parse_list(VoltalisDeviceDto, response.data, name="devices")
 
         devices = {device.id: device.to_device() for device in parsed_devices}
 
@@ -111,12 +135,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get devices health") from err
 
-        parsed_devices_health: list[VoltalisDeviceHealthDto]
-        try:
-            parsed_devices_health = TypeAdapter(list[VoltalisDeviceHealthDto]).validate_python(response.data)
-        except ValidationError as err:
-            self.__logger.error("Error parsing health: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+        parsed_devices_health = self.__parse_list(VoltalisDeviceHealthDto, response.data, name="devices health")
 
         devices_health = {
             device_health.cs_appliance_id: device_health.to_device_health() for device_health in parsed_devices_health
@@ -139,8 +158,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         try:
             parsed_realtime_consumption = TypeAdapter(VoltalisRealtimeConsumptionDto).validate_python(response.data)
         except ValidationError as err:
-            self.__logger.error("Error parsing realtime consumption: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+            raise VoltalisValidationException(f"Invalid realtime consumption: {err}") from err
 
         live_power = sum(
             consumption_record.total_consumption_in_wh
@@ -166,8 +184,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         try:
             parsed_consumption = TypeAdapter(VoltalisConsumptionDto).validate_python(response.data)
         except ValidationError as err:
-            self.__logger.error("Error parsing consumptions: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+            raise VoltalisValidationException(f"Invalid consumptions: {err}") from err
 
         devices_consumptions = {
             device_id: [
@@ -195,12 +212,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get manual settings") from err
 
-        parsed_manual_settings: list[VoltalisManualSettingDto]
-        try:
-            parsed_manual_settings = TypeAdapter(list[VoltalisManualSettingDto]).validate_python(response.data)
-        except ValidationError as err:
-            self.__logger.error("Error parsing manual settings: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+        parsed_manual_settings = self.__parse_list(VoltalisManualSettingDto, response.data, name="manual settings")
 
         manual_settings = {
             manual_setting.id_appliance: manual_setting.to_manual_setting() for manual_setting in parsed_manual_settings
@@ -246,12 +258,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get energy contracts") from err
 
-        parsed_contracts: list[VoltalisSubscriberContractDto]
-        try:
-            parsed_contracts = TypeAdapter(list[VoltalisSubscriberContractDto]).validate_python(response.data)
-        except ValidationError as err:
-            self.__logger.exception("Failed to parse subscriber contracts")
-            raise VoltalisValidationException("Failed to parse subscriber contracts") from err
+        parsed_contracts = self.__parse_list(VoltalisSubscriberContractDto, response.data, name="subscriber contracts")
 
         contracts = {contract.id: contract.to_energy_contract() for contract in parsed_contracts}
         return contracts
@@ -276,14 +283,10 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         except HttpClientException as err:
             raise VoltalisConnectionException("Error connecting to Voltalis API to get programs") from err
 
-        parsed_quick_programs: list[VoltalisProgramDto]
-        parsed_user_programs: list[VoltalisProgramDto]
-        try:
-            parsed_quick_programs = TypeAdapter(list[VoltalisProgramDto]).validate_python(quick_programs_response.data)
-            parsed_user_programs = TypeAdapter(list[VoltalisProgramDto]).validate_python(user_programs_response.data)
-        except ValidationError as err:
-            self.__logger.error("Error parsing programs: %s", err)
-            raise VoltalisValidationException(*err.args) from err
+        parsed_quick_programs = self.__parse_list(
+            VoltalisProgramDto, quick_programs_response.data, name="quick programs"
+        )
+        parsed_user_programs = self.__parse_list(VoltalisProgramDto, user_programs_response.data, name="user programs")
 
         # Set program
         # /api/site/{{site_id}}/programming/program/{program_id}
@@ -303,7 +306,7 @@ class VoltalisProviderVoltalisApi(VoltalisProvider):
         )
 
         payload = VoltalisProgramUpdateDto(
-            name=program.name,
+            name=VoltalisProgramDto.from_program(program).name,  # The name that Voltalis knows
             enabled=program.enabled,
         ).model_dump(mode="json", by_alias=True, exclude={"name"} if program.type == ProgramTypeEnum.QUICK else None)
 

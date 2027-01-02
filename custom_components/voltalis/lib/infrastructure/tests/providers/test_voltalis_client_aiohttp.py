@@ -2,10 +2,11 @@ import asyncio
 import logging
 from threading import Event, Thread, current_thread
 from typing import AsyncGenerator
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientResponse, ClientSession, ClientTimeout
 from pydantic import SecretStr
 
 from custom_components.voltalis.lib.domain.shared.exceptions import (
@@ -484,6 +485,97 @@ async def test_a_login_that_ends_after_the_logout_is_ignored(
     with pytest.raises(HttpClientException, match="logged out"):
         await request
     assert all(value is None for value in fixture.client.storage.values())
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("is_refused", [False, True])
+async def test_requests_refused_together_log_in_once(fixture: "VoltalisClientFixture", is_refused: bool) -> None:
+    """Regression: each one logged in again, with a wrong password too, which can lock the account."""
+
+    # Arrange
+    fixture.given_login_ok(token="new-token")
+    fixture.client.storage["username"] = "user"
+    fixture.client.storage["password"] = SecretStr("pass")
+    fixture.client.storage["auth_token"] = SecretStr("expired-token")
+    fixture.client.storage["site_id"] = "1"
+    if is_refused:
+        fixture.given_login_unauthorized()
+
+    def handler(body: object, config: dict) -> MockHttpServer.StubResponse[dict]:
+        is_valid = config["headers"]["Authorization"] == "Bearer new-token"
+        return MockHttpServer.StubResponse(status_code=200 if is_valid else 401, data={"ok": True})
+
+    fixture.server.set_request_handler(
+        url="/api/data", method="GET", new_request_handler=MockHttpServer.RequestHandler(handle=handler)
+    )
+
+    # Act
+    results: list[HttpClientResponse[dict] | BaseException] = await asyncio.gather(
+        *(fixture.client.send_request(url="/api/data", method="GET") for _ in range(5)), return_exceptions=True
+    )
+
+    # Assert
+    assert fixture.server.get_requested_paths().count("/auth/login") == 1
+    expected_type = VoltalisAuthenticationException if is_refused else HttpClientResponse
+    assert [type(result) for result in results] == [expected_type] * 5
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("answer", [None, {}, {"token": None}, {"token": ""}, ["token"]])
+async def test_login_without_token_raises_http_client_exception(
+    fixture: "VoltalisClientFixture", answer: object
+) -> None:
+    """Regression: an unexpected answer was an unknown error, not a connection error."""
+
+    fixture.server.set_request_handler(
+        url="/auth/login",
+        method="POST",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data=answer)
+        ),
+    )
+    with pytest.raises(HttpClientException):
+        await fixture.client.login(username="user", password=SecretStr("pass"))
+
+
+@pytest.mark.integration
+async def test_unreadable_json_raises_http_client_exception(
+    fixture: "VoltalisClientFixture", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: a truncated answer was an unknown error, logged with a stack trace."""
+
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.server.set_request_handler(
+        url="/api/data",
+        method="GET",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data={"ok": True})
+        ),
+    )
+    monkeypatch.setattr(ClientResponse, "json", AsyncMock(side_effect=ValueError("truncated")))
+    with pytest.raises(HttpClientException, match="Unreadable answer to GET"):
+        await fixture.client.send_request(url="/api/data", method="GET")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("account", [{}, {"error": "maintenance"}, {"defaultSite": {"id": None}}])
+async def test_get_sites_refuses_an_account_without_the_site_keys(
+    fixture: "VoltalisClientFixture", account: dict
+) -> None:
+    """Regression: an unexpected answer looked like an account without site, and a null id became "None"."""
+
+    fixture.given_login_ok()
+    await fixture.client.login(username="user", password=SecretStr("pass"))
+    fixture.server.set_request_handler(
+        url="/api/account/me",
+        method="GET",
+        new_request_handler=MockHttpServer.RequestHandler(
+            handle=lambda body, config: MockHttpServer.StubResponse(status_code=200, data=account)
+        ),
+    )
+    with pytest.raises(VoltalisValidationException):
+        await fixture.client.get_sites()
 
 
 class VoltalisClientFixture(BaseFixture):

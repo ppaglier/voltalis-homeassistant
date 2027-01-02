@@ -21,6 +21,10 @@ class VoltalisSiteNotFoundException(VoltalisException):
     """Exception that will be thrown when the account has no site, or no longer has the configured site"""
 
 
+class VoltalisManualSettingException(VoltalisException):
+    """Exception that will be thrown when a device without manual setting is asked to change"""
+
+
 class VoltalisStopModulationException(VoltalisException):
     """Exception that will be thrown when the load shedding was not stopped, with the date of the next allowed try"""
 

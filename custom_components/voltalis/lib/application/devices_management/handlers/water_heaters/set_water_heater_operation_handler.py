@@ -13,6 +13,7 @@ from custom_components.voltalis.lib.domain.devices_management.devices.device_enu
 from custom_components.voltalis.lib.domain.devices_management.water_heaters.water_heater_current_operations_enum import (  # noqa: E501
     WaterHeaterCurrentOperationEnum,
 )
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisManualSettingException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 from custom_components.voltalis.lib.domain.shared.providers.voltalis_provider import VoltalisProvider
 
@@ -38,7 +39,7 @@ class SetWaterHeaterOperationHandler:
     async def handle(self, command: SetWaterHeaterOperationCommand) -> None:
 
         if command.device.manual_setting is None:
-            raise ValueError(f"Device {command.device.id} does not support manual settings")
+            raise VoltalisManualSettingException(f"Device {command.device.id} does not support manual settings")
 
         if command.operation_mode is WaterHeaterCurrentOperationEnum.ON:
             await self.__turn_on(command, command.device.manual_setting.id)

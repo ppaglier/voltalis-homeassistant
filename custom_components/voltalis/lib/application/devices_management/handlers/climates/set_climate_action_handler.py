@@ -11,6 +11,7 @@ from custom_components.voltalis.lib.domain.devices_management.climates.climate_m
     ClimateManagementService,
 )
 from custom_components.voltalis.lib.domain.devices_management.devices.device_enum import DeviceModeEnum
+from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisManualSettingException
 from custom_components.voltalis.lib.domain.shared.providers.date_provider import DateProvider
 from custom_components.voltalis.lib.domain.shared.providers.voltalis_provider import VoltalisProvider
 
@@ -46,7 +47,7 @@ class SetClimateActionHandler:
         """Handle the request to set climate action for a device."""
 
         if command.device.manual_setting is None:
-            raise ValueError(f"Device {command.device.id} does not support manual settings")
+            raise VoltalisManualSettingException(f"Device {command.device.id} does not support manual settings")
 
         target_mode = command.device.programming.mode or DeviceModeEnum.ECO
 
