@@ -156,3 +156,20 @@ async def test_the_retry_interval_only_applies_once_there_is_data(coordinator: F
     with pytest.raises(UpdateFailed) as error:
         await retrying._async_update_data()
     assert error.value.retry_after == 300
+
+
+async def test_another_error_during_an_outage_is_logged(
+    coordinator: FakeVoltalisCoordinator, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression: a bug that appeared during an outage was never in the logs. Each kind is logged once."""
+
+    caplog.set_level(logging.INFO, logger=LOGGER.name)
+    for error in (VoltalisConnectionException("down"), ValueError("bug"), VoltalisConnectionException("down")) * 2:
+        coordinator.next_result = error
+        with pytest.raises(UpdateFailed):
+            await coordinator._async_update_data()
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Voltalis connection error: down",
+        "Unexpected error while updating Voltalis data",
+    ]

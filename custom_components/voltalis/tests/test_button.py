@@ -16,6 +16,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
+from custom_components.voltalis.lib.infrastructure.providers.voltalis_provider_voltalis_api import (
+    VoltalisProviderVoltalisApi,
+)
 
 BUTTON = "button.voltalis_pause_load_shedding_6_h"
 CAPTURE_BUTTON = "button.voltalis_record_load_shedding_data"
@@ -139,6 +142,42 @@ async def test_button_failure(fixture: HomeAssistantFixture) -> None:
     assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
     await fixture.async_call_service(BUTTON_DOMAIN, SERVICE_PRESS, BUTTON)
     assert _get_stop_count(fixture) == 1
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("is_reload", [False, True])
+async def test_an_interrupted_press_still_counts(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_reload: bool
+) -> None:
+    """Regression: a restarted automation or a reload forgot the stop already sent, so another one was possible."""
+
+    module = fixture.get_home_assistant_voltalis_module()
+    stop_sent = asyncio.Event()
+    answer = asyncio.Event()
+
+    async def slow_stop_modulation(_: VoltalisProviderVoltalisApi) -> None:
+        stop_sent.set()
+        await answer.wait()
+
+    monkeypatch.setattr(VoltalisProviderVoltalisApi, "stop_modulation", slow_stop_modulation)
+    press = fixture.hass.async_create_task(module.stop_modulation_manager.async_stop_modulation())
+    await stop_sent.wait()
+
+    if is_reload:
+        reload = fixture.hass.async_create_task(
+            fixture.hass.config_entries.async_reload(fixture.get_config_entry().entry_id)
+        )
+        await asyncio.sleep(0.05)
+        answer.set()
+        await press
+        assert await reload
+    else:
+        press.cancel()
+        answer.set()
+    await fixture.hass.async_block_till_done(True)
+
+    assert _get_remaining_time(fixture) > timedelta(hours=11)
+    assert fixture.get_entity_state(BUTTON).state == STATE_UNAVAILABLE
 
 
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]

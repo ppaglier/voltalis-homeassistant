@@ -33,6 +33,7 @@ class StopModulationManager:
     STORAGE_VERSION = 1
 
     def __init__(self, *, hass: HomeAssistant, site_id: str, handler: StopModulationHandler) -> None:
+        self._hass = hass
         self._handler = handler
         self._store: Store[StopModulationStorage] = Store(
             hass, self.STORAGE_VERSION, f"{DOMAIN}.{site_id}.stop_modulation"
@@ -51,6 +52,10 @@ class StopModulationManager:
     async def async_stop_modulation(self) -> None:
         """Stop the load shedding. Raise VoltalisStopModulationException if it is too early, or if it failed."""
 
+        # An automation that restarts cancels its running action: the date of a sent request must still be stored
+        await asyncio.shield(self._hass.async_create_task(self._async_stop_modulation()))
+
+    async def _async_stop_modulation(self) -> None:
         # Two presses at the same time must not both pass the cooldown check
         async with self._lock:
             try:
@@ -61,6 +66,12 @@ class StopModulationManager:
                 await self._async_set_available_at(err.available_at)
                 raise
             await self._async_set_available_at(available_at)
+
+    async def async_wait_for_running_stop(self) -> None:
+        """Wait until a running stop has stored its date. Without it, a reload would allow another stop at once."""
+
+        async with self._lock:
+            pass
 
     @callback
     def async_add_listener(self, listener: CALLBACK_TYPE) -> Callable[[], None]:

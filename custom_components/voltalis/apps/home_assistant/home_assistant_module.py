@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import cast
 
 from homeassistant.const import EVENT_LOGGING_CHANGED, Platform
@@ -93,6 +94,8 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         as we need to initialize the module asynchronously in async_setup_entry.
         """
         self.energy_statistics_publisher: VoltalisEnergyStatisticsPublisher | None = None
+        self.__coordinators: list[BaseVoltalisCoordinator] = []
+        self.__stop_time_trackings: list[Callable[[], None]] = []
 
     async def async_setup_entry(
         self,
@@ -135,6 +138,20 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.entry = entry
 
         self.hass.data.setdefault(DOMAIN, {})
+
+        try:
+            await self.__async_load_entry()
+        except BaseException:
+            # Home Assistant does not unload an entry whose setup failed: leave no timer and no open session behind
+            await self.__unload_publishers()
+            await self.__unload_coordinators()
+            await self.__async_logout()
+            raise
+
+        return True
+
+    async def __async_load_entry(self) -> None:
+        """Log in, then load everything that depends on the site of the entry."""
 
         username = self.entry.data["username"]
         password = SecretStr(self.entry.data["password"])
@@ -197,8 +214,6 @@ class VoltalisHomeAssistantModule(VoltalisModule):
 
         self.__load_publishers()
 
-        return True
-
     def __get_entry_logger(self, *, hass: HomeAssistant, entry: VoltalisConfigEntry) -> logging.Logger:
         """Return the logger of this entry only, at the level of its log_level option."""
 
@@ -233,14 +248,20 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         # Then unload coordinators
         await self.__unload_coordinators()
 
+        # A stop of the load shedding still running has to store its date first: the next setup reads it
+        await self.stop_modulation_manager.async_wait_for_running_stop()
+
         # Finally, close the client session
+        await self.__async_logout()
+
+        return unload_ok
+
+    async def __async_logout(self) -> None:
         try:
             await self._voltalis_client.logout()
         except (RuntimeError, TimeoutError, HttpClientException, VoltalisException) as err:
             # The session may be closed, or Voltalis unreachable: a failed logout must not prevent the unload
             self.logger.info("Voltalis logout failed: %s", err)
-
-        return unload_ok
 
     async def __load_coordinators(self) -> None:
         """Set up all coordinators."""
@@ -253,7 +274,7 @@ class VoltalisHomeAssistantModule(VoltalisModule):
         self.programs_coordinator = VoltalisProgramCoordinator(entry=self.entry)
 
         # Do first refresh for regular coordinators
-        self.__coordinators: list[BaseVoltalisCoordinator] = [
+        self.__coordinators = [
             self.device_coordinator,
             self.device_health_coordinator,
             self.device_energy_daily_coordinator,
@@ -262,18 +283,31 @@ class VoltalisHomeAssistantModule(VoltalisModule):
             self.programs_coordinator,
         ]
 
-        await asyncio.gather(*(coordinator.async_config_entry_first_refresh() for coordinator in self.__coordinators))
+        # Wait for all of them, even if one fails: none may still be running when the setup is given up
+        results = await asyncio.gather(
+            *(coordinator.async_config_entry_first_refresh() for coordinator in self.__coordinators),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+
+        if self.entry.pref_disable_polling:
+            # Like the coordinators with an interval. Home Assistant reloads the entry when this option changes
+            return
 
         # For energy, start time-based scheduling after initial refresh
-        self.device_energy_daily_coordinator.start_time_tracking()
-        self.live_power_coordinator.start_time_tracking()
+        for coordinator in (self.device_energy_daily_coordinator, self.live_power_coordinator):
+            coordinator.start_time_tracking()
+            self.__stop_time_trackings.append(coordinator.stop_time_tracking)
 
     async def __unload_coordinators(self) -> None:
         """Unload all coordinators."""
 
         # Stop time tracking for energy coordinators
-        self.device_energy_daily_coordinator.stop_time_tracking()
-        self.live_power_coordinator.stop_time_tracking()
+        for stop_time_tracking in self.__stop_time_trackings:
+            stop_time_tracking()
+        self.__stop_time_trackings.clear()
 
         # No refresh may start once the client is logged out
         for coordinator in self.__coordinators:

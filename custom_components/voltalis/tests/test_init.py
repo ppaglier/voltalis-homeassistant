@@ -1,14 +1,19 @@
 """E2E tests for the Voltalis integration initialization."""
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncGenerator, Iterable
+from datetime import timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
 from custom_components.voltalis.apps.home_assistant.home_assistant_module import VoltalisHomeAssistantModule
@@ -274,6 +279,61 @@ async def test_a_login_refused_after_the_unload_started_does_not_start_reauth(
     assert setup_count == (1 if is_reload else 0)
     assert entry.state is (ConfigEntryState.LOADED if is_reload else ConfigEntryState.NOT_LOADED)
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
+@pytest.mark.e2e
+async def test_a_failed_setup_leaves_nothing_behind(
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: each retry of the setup left an open session, and requests could still be running."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    logout = AsyncMock()
+    monkeypatch.setattr(VoltalisClientAiohttp, "logout", logout)
+    fixture.voltalis_server.given_live_power(LivePower(power=100), status_code=503)
+
+    await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    logout.assert_awaited_once()
+
+
+@pytest.mark.e2e
+async def test_no_scheduled_request_when_polling_is_disabled(
+    fixture: HomeAssistantFixture, freezer: FrozenDateTimeFactory
+) -> None:
+    """Regression: the energy and the live power ignored the option of Home Assistant."""
+
+    hass = fixture.hass
+    entry = fixture.get_config_entry()
+    hass.config_entries.async_update_entry(entry, pref_disable_polling=True)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(True)
+    paths = fixture.voltalis_server.get_requested_paths()
+
+    next_hour = dt_util.utcnow().replace(second=0, microsecond=0) + timedelta(hours=1)
+    for minute in (0, 5, 10):
+        freezer.move_to(next_hour.replace(minute=minute))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(True)
+    assert fixture.voltalis_server.get_requested_paths() == paths
+
+
+@pytest.mark.e2e
+async def test_the_setup_requests_each_data_once(fixture: HomeAssistantFixture) -> None:
+    """Regression: every platform asked for the data again when it added its entities."""
+
+    entry = fixture.get_config_entry()
+    assert await fixture.hass.config_entries.async_unload(entry.entry_id)
+    count_before = Counter(fixture.voltalis_server.get_requested_paths())
+    assert await fixture.hass.config_entries.async_setup(entry.entry_id)
+    await fixture.hass.async_block_till_done(True)
+
+    count = Counter(fixture.voltalis_server.get_requested_paths()) - count_before
+    for route in ("managed-appliance", "autodiag", "manualsetting", "subscriber-contract", "quicksettings"):
+        assert count[f"/api/site/1/{route}"] == 1, route
 
 
 # We can't use the module-level because of the hass fixture scope

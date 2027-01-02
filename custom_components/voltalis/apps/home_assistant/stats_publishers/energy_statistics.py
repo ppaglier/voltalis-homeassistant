@@ -75,6 +75,8 @@ class VoltalisEnergyStatisticsPublisher:
         self.__hass = hass
         self.__entry_id = entry_id
         self.__site_id = site_id
+        # One per site: the first import to end must not remove the notification of another one
+        self.__notification_id = f"{self.NOTIFICATION_ID}_{site_id}"
         self.__logger = logger
         self.__date_provider = date_provider
         self.__energy_coordinator = energy_coordinator
@@ -82,7 +84,7 @@ class VoltalisEnergyStatisticsPublisher:
         self.__daily_energy_handler = daily_energy_handler
         self.__device_registry = device_registry.async_get(hass)
         self.__lock = asyncio.Lock()
-        self.__remove_listener: Callable[[], None] | None = None
+        self.__remove_listeners: list[Callable[[], None]] = []
         self.__update_task: asyncio.Task[None] | None = None
         self.__imported_statistic_ids: set[str] = set()
 
@@ -92,15 +94,20 @@ class VoltalisEnergyStatisticsPublisher:
 
     def start(self) -> None:
         """Catch up in the background now, then update after each refresh of the energy coordinator."""
-        if self.__remove_listener is None:
-            self.__remove_listener = self.__energy_coordinator.async_add_listener(self.__schedule_update)
+        if not self.__remove_listeners:
+            # The contract too: Home Assistant only refreshes a coordinator that has a listener, and every contract
+            # sensor can be disabled
+            self.__remove_listeners = [
+                self.__energy_coordinator.async_add_listener(self.__schedule_update),
+                self.__energy_contract_coordinator.async_add_listener(self.__schedule_update),
+            ]
         self.__schedule_update()
 
     async def async_stop(self) -> None:
         """Stop updating and cancel a running update."""
-        if self.__remove_listener is not None:
-            self.__remove_listener()
-            self.__remove_listener = None
+        for remove_listener in self.__remove_listeners:
+            remove_listener()
+        self.__remove_listeners = []
 
         task, self.__update_task = self.__update_task, None
         if task is None or task.done():
@@ -166,7 +173,7 @@ class VoltalisEnergyStatisticsPublisher:
                 await self.__async_publish(today_data)
             finally:
                 if is_history_import:
-                    persistent_notification.async_dismiss(self.__hass, self.NOTIFICATION_ID)
+                    persistent_notification.async_dismiss(self.__hass, self.__notification_id)
 
             # Only after a successful import: a failed one must run again at the next update.
             # A series Voltalis has no data for must not start a new import at every update.
@@ -404,5 +411,5 @@ class VoltalisEnergyStatisticsPublisher:
                 f"component.{DOMAIN}.exceptions.statistics_backfill_title.message",
                 "Voltalis statistics synchronization",
             ),
-            notification_id=self.NOTIFICATION_ID,
+            notification_id=self.__notification_id,
         )

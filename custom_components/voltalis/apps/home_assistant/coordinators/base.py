@@ -46,6 +46,7 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
         self._voltalis_module = voltalis_module
         self.__retry_interval = retry_interval
         self._was_unavailable = False  # Track previous availability state for one-shot logging
+        self.__logged_errors: set[type[Exception]] = set()  # Kinds of errors already logged during this outage
 
     def __can_start_reauth(self) -> bool:
         """
@@ -65,11 +66,11 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             # coordinator gets the error
             self._voltalis_module.entry.async_start_reauth(self.hass)
 
-        # Already unavailable: the error was logged when the outage started
-        if self._was_unavailable:
-            return UpdateFailed("Voltalis API unavailable")
-
         self._was_unavailable = True
+        # Each kind of error is logged once per outage: another one can hide behind the first
+        if type(err) in self.__logged_errors:
+            return UpdateFailed("Voltalis API unavailable")
+        self.__logged_errors.add(type(err))
 
         if isinstance(err, VoltalisAuthenticationException):
             self.logger.error("Voltalis authentication failed: %s", err)
@@ -105,6 +106,7 @@ class BaseVoltalisCoordinator(DataUpdateCoordinator[TData]):
             if self._was_unavailable:
                 self.logger.info("Voltalis API back online for %s", self.name)
                 self._was_unavailable = False
+                self.__logged_errors.clear()
 
             return result
         except Exception as err:
