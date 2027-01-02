@@ -899,6 +899,51 @@ async def test_an_entity_without_data_becomes_unavailable_then_recovers(
     assert fixture.get_entity_state(entity_id).state == state
 
 
+@pytest.mark.e2e
+@pytest.mark.parametrize(
+    "language,device_ids,system_ids",
+    [
+        (
+            "fr",
+            ["energie_journaliere", "energie_journaliere_heures_pleines", "energie_journaliere_heures_creuses"],
+            ["puissance_actuelle"],
+        ),
+        ("en", ["daily_energy", "daily_energy_peak", "daily_energy_off_peak"], ["live_power"]),
+        # No translation of the integration in this language
+        ("de", ["daily_energy", "daily_energy_peak", "daily_energy_off_peak"], ["live_power"]),
+    ],
+)
+async def test_daily_energy_entity_ids_follow_the_language(
+    fixture_all: HomeAssistantFixture,
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    language: str,
+    device_ids: list[str],
+    system_ids: list[str],
+) -> None:
+    """Regression: they were in English in every language, unlike the other entities and the README."""
+
+    hass.config.language = language
+    await fixture_all.async_before_each()
+    fixture_all.setup_before_test(hass=hass, monkeypatch=monkeypatch)
+    fixture_all.init_provider_with_data()
+    await fixture_all.configure_entry()
+
+    entity_ids = [
+        *(f"sensor.heater_1_{object_id}" for object_id in device_ids),
+        *(f"sensor.voltalis_{object_id}" for object_id in [*device_ids, *system_ids]),
+    ]
+    for entity_id in entity_ids:
+        fixture_all.get_entity_state(entity_id)
+
+    # The entities already created keep their ID
+    hass.config.language = "en" if language == "fr" else "fr"
+    assert await hass.config_entries.async_reload(fixture_all.get_config_entry().entry_id)
+    await hass.async_block_till_done(True)
+    for entity_id in entity_ids:
+        fixture_all.get_entity_state(entity_id)
+
+
 # We can't use the module-level because of the hass fixture scope
 pytestmark = [pytest.mark.asyncio(loop_scope="function"), pytest.mark.enable_socket]
 

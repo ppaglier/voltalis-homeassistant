@@ -136,6 +136,15 @@
       "statistic_energy_off-peak": {
         "name": "Énergie (Heures creuses)"
       },
+      "entity_id_energy_daily": {
+        "name": "Énergie journalière"
+      },
+      "entity_id_energy_daily_peak": {
+        "name": "Énergie journalière (Heures pleines)"
+      },
+      "entity_id_energy_daily_off-peak": {
+        "name": "Énergie journalière (Heures creuses)"
+      },
       "device_energy_daily": {
         "name": "Énergie du jour (1 h de retard)"
       },

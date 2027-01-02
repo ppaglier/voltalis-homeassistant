@@ -15,6 +15,9 @@ from custom_components.voltalis.lib.domain.shared.exceptions import VoltalisExce
 class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any]]]):
     """Base class for all Voltalis entities."""
 
+    # Translation used for the entity ID, when it must not follow the displayed name
+    _object_id_translation_key: str | None = None
+
     def __init__(
         self,
         entry: VoltalisConfigEntry,
@@ -58,6 +61,16 @@ class VoltalisBaseEntity(CoordinatorEntity[BaseVoltalisCoordinator[dict[int, Any
             # Until its end: a cancelled refresh makes every entity unavailable, and Home Assistant skips their actions
             if not self._voltalis_module.running_actions.is_closed:
                 await self._voltalis_module.running_actions.async_run(self.coordinator.async_refresh())
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Return the end of the entity ID, in the language of Home Assistant."""
+
+        if self._object_id_translation_key is not None:
+            key = f"component.{DOMAIN}.entity.{self.platform_data.domain}.{self._object_id_translation_key}.name"
+            if name := self.platform_data.object_id_platform_translations.get(key):
+                return name
+        return super().suggested_object_id
 
     @property
     def unique_internal_name(self) -> str:

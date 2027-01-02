@@ -265,7 +265,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_daily_energy` (ex: `sensor.chambre_daily_energy`)
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere` (ex: `sensor.chambre_energie_journaliere`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -276,7 +276,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_daily_energy_peak` (ex: `sensor.chambre_daily_energy_peak`)
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_pleines` (ex: `sensor.chambre_energie_journaliere_heures_pleines`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -287,7 +287,7 @@ L'intégration crée différentes entités selon le type d'appareil et ses capac
 <details>
   <summary>Capteur d'énergie journalière en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.<device_name>_daily_energy_off_peak` (ex: `sensor.chambre_daily_energy_off_peak`)
+  - **ID d'entité** : `sensor.<device_name>_energie_journaliere_heures_creuses` (ex: `sensor.chambre_energie_journaliere_heures_creuses`)
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -350,7 +350,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 <details>
   <summary>Capteur d'énergie journalière du site</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -361,7 +361,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 <details>
   <summary>Capteur d'énergie journalière du site en heures pleines</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy_peak`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere_heures_pleines`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie
@@ -372,7 +372,7 @@ Les capteurs qui concernent tout le site appartiennent à l'appareil **Voltalis*
 <details>
   <summary>Capteur d'énergie journalière du site en heures creuses</summary>
 
-  - **ID d'entité** : `sensor.voltalis_daily_energy_off_peak`
+  - **ID d'entité** : `sensor.voltalis_energie_journaliere_heures_creuses`
   - **Type** : Capteur d'énergie
   - **Unité** : Wh (Watt-heures)
   - **Classe de périphérique** : Énergie

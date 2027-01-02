@@ -136,6 +136,15 @@
       "statistic_energy_off-peak": {
         "name": "Energy (Off-Peak)"
       },
+      "entity_id_energy_daily": {
+        "name": "Daily energy"
+      },
+      "entity_id_energy_daily_peak": {
+        "name": "Daily energy (Peak)"
+      },
+      "entity_id_energy_daily_off-peak": {
+        "name": "Daily energy (Off-Peak)"
+      },
       "device_energy_daily": {
         "name": "Energy today (1 h delay)"
       },
