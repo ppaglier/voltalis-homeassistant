@@ -265,6 +265,9 @@
     },
     "integration_stopping": {
       "message": "The Voltalis integration is stopping or reloading: try again afterwards."
+    },
+    "program_not_found": {
+      "message": "The program {program} no longer exists."
     }
   },
   "services": {

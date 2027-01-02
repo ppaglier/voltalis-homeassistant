@@ -8,7 +8,7 @@ from homeassistant.components.select import SERVICE_SELECT_OPTION
 from homeassistant.components.select.const import DOMAIN as SELECT_DOMAIN
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_OPTION
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.voltalis.apps.home_assistant.converters import PRESET_TO_HA
 from custom_components.voltalis.apps.home_assistant.tests.home_assistant_fixture import HomeAssistantFixture
@@ -409,10 +409,11 @@ async def test_select_program_finishes_an_interrupted_change(
 
 
 @pytest.mark.e2e
+@pytest.mark.parametrize("is_renamed", [False, True])
 async def test_select_program_after_an_interrupted_change(
-    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch
+    fixture: HomeAssistantFixture, monkeypatch: pytest.MonkeyPatch, is_renamed: bool
 ) -> None:
-    """Regression: the second change did not disable the program of the interrupted one."""
+    """Regression: the second change did not disable the program of the interrupted one, or disabled all of them."""
 
     builder = ProgramBuilder().with_type(ProgramTypeEnum.USER)
     fixture.voltalis_server.given_programs(
@@ -446,9 +447,22 @@ async def test_select_program_after_an_interrupted_change(
     first.cancel()
     second = asyncio.create_task(select("C"))
     await asyncio.sleep(0.05)
+    if is_renamed:
+        programs = fixture.voltalis_server.get_storage()["programs"]
+        fixture.voltalis_server.given_programs(
+            [
+                program.model_copy(update={"name": "D"}) if program.name == "C" else program
+                for program in programs.values()
+            ]
+        )
     answered.set()
-    await second
-    assert [program.name for program in coordinator.data.values() if program.enabled] == ["C"]
+    if is_renamed:
+        with pytest.raises(ServiceValidationError, match="no longer exists"):
+            await second
+    else:
+        await second
+    enabled_names = [program.name for program in coordinator.data.values() if program.enabled]
+    assert enabled_names == (["B"] if is_renamed else ["C"])
 
 
 # We can't use the module-level because of the hass fixture scope

@@ -3,12 +3,14 @@ from collections.abc import Iterable
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import callback
+from homeassistant.exceptions import ServiceValidationError
 from propcache.api import cached_property
 
 from custom_components.voltalis.apps.home_assistant.entities.base_entities.voltalis_system_entity import (
     VoltalisSystemEntity,
 )
 from custom_components.voltalis.apps.home_assistant.entities.config_entry_data import VoltalisConfigEntry
+from custom_components.voltalis.const import DOMAIN
 from custom_components.voltalis.lib.domain.programs_management.programs.program import Program
 
 
@@ -90,6 +92,13 @@ class VoltalisSystemProgramSelect(VoltalisSystemEntity, SelectEntity):  # pyrigh
         # A cancelled change goes on: the next one must know which program it enabled
         async with self.__change_lock:
             new_program = self._get_program_by_name(option)
+            if new_program is None and option != self.__none_program_option:
+                # Renamed or deleted at Voltalis during the wait: it must not be taken for "no program"
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="program_not_found",
+                    translation_placeholders={"program": option},
+                )
             async with self._async_voltalis_action():
                 await self._voltalis_module.set_program_handler.handle(
                     new_program=new_program,

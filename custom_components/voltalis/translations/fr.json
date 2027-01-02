@@ -265,6 +265,9 @@
     },
     "integration_stopping": {
       "message": "L'intégration Voltalis s'arrête ou se recharge : recommencez ensuite."
+    },
+    "program_not_found": {
+      "message": "Le programme {program} n'existe plus."
     }
   },
   "services": {
